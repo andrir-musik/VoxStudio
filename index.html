@@ -1,0 +1,3234 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VoxStudio AI — Text-to-Speech, Voice Changer & Voice Cloning</title>
+    <!-- Tailwind CSS untuk tata letak responsif dan tampilan modern -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- LameJS untuk konversi audio PCM/AudioBuffer menjadi format MP3 asli di browser -->
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <!-- Font Inter untuk keterbacaan optimal -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        studio: {
+                            bg: '#090d16',
+                            card: '#111827',
+                            surface: '#1a2234',
+                            border: '#263248',
+                            accent: '#6366f1',
+                            accentHover: '#4f46e5',
+                            cyan: '#06b6d4',
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+
+    <style>
+        /* Kustomisasi tampilan slider, scrollbar, dan efek kaca */
+        body {
+            background-color: #090d16;
+            background-image:
+                radial-gradient(at 0% 0%, rgba(99, 102, 241, 0.14) 0px, transparent 50%),
+                radial-gradient(at 100% 0%, rgba(6, 182, 212, 0.10) 0px, transparent 50%);
+            min-height: 100vh;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        .glass-panel {
+            background: rgba(17, 24, 39, 0.82);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        /* Kustomisasi input range slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: #1f2937;
+            height: 6px;
+            border-radius: 9999px;
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #6366f1;
+            border: 2px solid #e0e7ff;
+            cursor: pointer;
+            transition: transform 0.15s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+            background: #818cf8;
+        }
+
+        /* Scrollbar halus */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Animasi denyut saat merekam */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+        .recording-pulse {
+            animation: pulse-ring 1.5s infinite;
+        }
+
+        /* Animasi mini equalizer saat preview suara diputar */
+        @keyframes eq-bounce {
+            0%, 100% { height: 4px; }
+            50% { height: 14px; }
+        }
+        .eq-bar {
+            width: 3px;
+            border-radius: 9999px;
+            background: #22d3ee;
+            animation: eq-bounce 0.65s ease-in-out infinite;
+        }
+        .eq-bar:nth-child(2) { animation-delay: 0.15s; }
+        .eq-bar:nth-child(3) { animation-delay: 0.3s; }
+    </style>
+</head>
+<body class="text-slate-100 antialiased selection:bg-indigo-500/30 selection:text-indigo-200 pb-12">
+
+    <!-- Wadah Notifikasi Toast (pengganti alert) -->
+    <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+    <!-- Elemen Audio Khusus Preview Suara (terpisah dari Output Studio utama) -->
+    <audio id="voicePreviewAudio" class="hidden"></audio>
+
+    <!-- Header Aplikasi -->
+    <header class="sticky top-0 z-40 glass-panel border-b border-slate-800/80">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <!-- Logo & Judul -->
+            <div class="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/25 shrink-0">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-lg font-bold tracking-tight bg-gradient-to-r from-white via-indigo-200 to-cyan-200 bg-clip-text text-transparent">
+                            VoxStudio AI
+                        </h1>
+                        <p class="text-xs text-slate-400">Text-to-Speech • Voice Changer • Voice Cloning</p>
+                    </div>
+                </div>
+                <span class="sm:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    MP3 Ready
+                </span>
+            </div>
+
+            <!-- Navigasi Tab Utama -->
+            <nav class="flex items-center bg-slate-900/90 p-1 rounded-xl border border-slate-800 w-full sm:w-auto overflow-x-auto" role="tablist">
+                <button id="tabBtnTTS" type="button" onclick="switchTab('tts')" class="tab-btn flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all bg-indigo-600 text-white shadow-md whitespace-nowrap">
+                    🎙️ Text-to-Speech
+                </button>
+                <button id="tabBtnChanger" type="button" onclick="switchTab('changer')" class="tab-btn flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition-all whitespace-nowrap">
+                    🎛️ Voice Changer
+                </button>
+                <button id="tabBtnClone" type="button" onclick="switchTab('clone')" class="tab-btn flex-1 sm:flex-none px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-400 hover:text-white transition-all whitespace-nowrap flex items-center justify-center gap-1.5">
+                    🧬 Kloning Suara
+                    <span id="cloneCountBadge" class="hidden px-1.5 py-0.5 text-[10px] rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">0</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Konten Utama -->
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 mt-6 space-y-6">
+
+        <!-- ========================================================= -->
+        <!-- TAB 1: TEXT-TO-SPEECH STUDIO                              -->
+        <!-- ========================================================= -->
+        <section id="panelTTS" class="space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                <!-- Kolom Kiri: Pengaturan Bahasa, Karakter, Tipe Suara & Emosi -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="glass-panel rounded-2xl p-5 space-y-5 shadow-xl">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                <span class="text-indigo-400">⚙️</span> Pengaturan Suara
+                            </h2>
+                            <span class="text-[11px] text-slate-400 bg-slate-800/80 px-2.5 py-1 rounded-full">HD Neural Voice</span>
+                        </div>
+
+                        <!-- 1. Dropdown Pilih Bahasa -->
+                        <div>
+                            <label for="ttsLanguage" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                Bahasa Narasi
+                            </label>
+                            <select id="ttsLanguage" class="w-full bg-slate-900/90 border border-slate-700/80 text-slate-100 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition">
+                                <option value="Bahasa Indonesia" selected>🇮🇩 Bahasa Indonesia (Standar / Natural)</option>
+                                <option value="Bahasa Indonesia dengan logat santai sehari-hari">🇮🇩 Bahasa Indonesia (Santai / Kasual)</option>
+                                <option value="Bahasa Indonesia dengan sentuhan logat Jawa yang halus">🇮🇩 Bahasa Indonesia (Nuansa Jawa)</option>
+                                <option value="Bahasa Melayu">🇲🇾 Bahasa Melayu</option>
+                                <option value="English (US)">🇺🇸 English (United States)</option>
+                                <option value="English (UK)">🇬🇧 English (United Kingdom)</option>
+                                <option value="日本語 (Japanese)">🇯🇵 Bahasa Jepang (Japanese)</option>
+                                <option value="한국어 (Korean)">🇰🇷 Bahasa Korea (Korean)</option>
+                                <option value="العربية (Arabic)">🇸🇦 Bahasa Arab (Arabic)</option>
+                                <option value="中文 (Mandarin)">🇨🇳 Bahasa Mandarin</option>
+                                <option value="Español (Spanish)">🇪🇸 Bahasa Spanyol</option>
+                                <option value="Français (French)">🇫🇷 Bahasa Prancis</option>
+                            </select>
+                        </div>
+
+                        <!-- 2. Sumber Suara: Bawaan vs Kloning -->
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                Mode Karakter Suara
+                            </label>
+                            <div class="grid grid-cols-2 gap-2.5">
+                                <button type="button" id="btnSourcePreset" onclick="setTtsVoiceSource('preset')" class="p-3 rounded-xl border text-sm font-semibold transition flex items-center justify-center gap-2 bg-indigo-600/20 border-indigo-500 text-indigo-200">
+                                    <span>🎭</span> Suara Bawaan
+                                </button>
+                                <button type="button" id="btnSourceCloned" onclick="setTtsVoiceSource('cloned')" class="p-3 rounded-xl border text-sm font-medium transition flex items-center justify-center gap-2 bg-slate-900/70 border-slate-700/80 text-slate-400 hover:text-white">
+                                    <span>🧬</span> Suara Kloning
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Panel Pilihan Suara Bawaan (Gender + Tipe Suara + Preview Langsung) -->
+                        <div id="ttsPresetVoiceBox" class="space-y-4">
+                            <!-- Pilihan Gender Pria / Wanita -->
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                    Jenis Kelamin Karakter
+                                </label>
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <button type="button" id="genderMaleBtn" onclick="selectGender('male')" class="p-3 rounded-xl border text-sm font-semibold transition flex items-center justify-center gap-2 bg-cyan-500/15 border-cyan-500/70 text-cyan-200 shadow-inner">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
+                                        Pria
+                                    </button>
+                                    <button type="button" id="genderFemaleBtn" onclick="selectGender('female')" class="p-3 rounded-xl border text-sm font-medium transition flex items-center justify-center gap-2 bg-slate-900/70 border-slate-700/80 text-slate-400 hover:text-white">
+                                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" /></svg>
+                                        Wanita
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Tipe Suara Dinamis Sesuai Gender + Preview Suara -->
+                            <div class="space-y-2.5">
+                                <div class="flex items-center justify-between gap-2">
+                                    <label for="ttsVoiceType" class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                                        Tipe Suara (<span id="voiceTypeGenderLabel" class="text-cyan-400">Pria</span>)
+                                    </label>
+                                    <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+                                        <input type="checkbox" id="autoPreviewToggle" checked class="rounded border-slate-600 bg-slate-800 text-cyan-500 focus:ring-cyan-500">
+                                        <span>Auto-Preview</span>
+                                    </label>
+                                </div>
+
+                                <!-- Dropdown cepat + Tombol Preview Utama -->
+                                <div class="flex items-center gap-2">
+                                    <select id="ttsVoiceType" onchange="handleVoiceDropdownChange()" class="flex-1 min-w-0 bg-slate-900/90 border border-slate-700/80 text-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 outline-none transition">
+                                        <!-- Diisi otomatis oleh JavaScript -->
+                                    </select>
+                                    <button type="button" id="btnPreviewSelectedVoice" onclick="previewSelectedPresetVoice()" class="px-3.5 py-2.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/45 text-cyan-200 text-xs font-bold transition flex items-center gap-1.5 shrink-0" title="Dengar contoh suara karakter ini">
+                                        <span id="btnPreviewSelectedIcon">🔊</span>
+                                        <span id="btnPreviewSelectedText">Preview</span>
+                                    </button>
+                                </div>
+
+                                <!-- Daftar Kartu Karakter Suara Interaktif dengan Tombol Play di Masing-masing Suara -->
+                                <div id="voiceCardsList" class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                                    <!-- Diisi otomatis oleh JavaScript -->
+                                </div>
+
+                                <!-- Info Template Kalimat Preview -->
+                                <div class="p-2.5 rounded-xl bg-slate-900/75 border border-slate-800/90 space-y-1.5">
+                                    <div class="flex items-center justify-between text-[11px]">
+                                        <span class="text-slate-400 font-medium">💬 Kalimat Preview Suara:</span>
+                                        <button type="button" onclick="resetPreviewTemplate()" class="text-cyan-400 hover:text-cyan-300">Default</button>
+                                    </div>
+                                    <input type="text" id="previewTemplateInput" value="Selamat datang di Vox Studio gais, semoga puas yaa cok!" class="w-full bg-slate-950/90 border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-xs text-cyan-100 placeholder-slate-500 focus:ring-1 focus:ring-cyan-500 outline-none">
+                                </div>
+
+                                <p id="voiceTypeDesc" class="text-xs text-slate-400 bg-slate-900/60 border border-slate-800 rounded-lg px-3 py-2">
+                                    Memuat deskripsi karakter suara...
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Panel Pilihan Suara Kloning (Muncul saat mode Kloning aktif) -->
+                        <div id="ttsClonedVoiceBox" class="hidden space-y-3">
+                            <label for="ttsClonedSelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+                                Pilih Profil Suara Kloning Referensi
+                            </label>
+                            <div class="flex items-center gap-2">
+                                <select id="ttsClonedSelect" class="flex-1 min-w-0 bg-slate-900/90 border border-cyan-500/40 text-slate-100 rounded-xl px-3.5 py-3 text-sm focus:ring-2 focus:ring-cyan-500 outline-none">
+                                    <option value="">-- Belum ada suara kloning --</option>
+                                </select>
+                                <button type="button" id="btnPreviewSelectedClone" onclick="previewSelectedClonedVoice()" class="px-3.5 py-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/45 text-cyan-200 text-xs font-bold transition flex items-center gap-1.5 shrink-0">
+                                    <span>🔊</span> Preview
+                                </button>
+                            </div>
+                            <div id="ttsClonedEmptyHint" class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex flex-col gap-2">
+                                <span>Anda belum memiliki profil suara referensi yang dikloning.</span>
+                                <button type="button" onclick="switchTab('clone')" class="self-start px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 font-semibold transition">
+                                    + Buat Kloning Suara Sekarang
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 3. Pilihan Emosi / Vibe -->
+                        <div>
+                            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                Emosi / Vibe Pembawaan
+                            </label>
+                            <div id="emotionGrid" class="grid grid-cols-3 gap-2">
+                                <!-- Diisi otomatis oleh JavaScript -->
+                            </div>
+                            <input type="text" id="customVibeNote" placeholder="Catatan gaya tambahan (opsional, misal: jeda dramatis & pelan)" class="mt-2.5 w-full bg-slate-900/80 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder-slate-500 focus:ring-2 focus:ring-indigo-500 outline-none">
+                        </div>
+
+                        <!-- 4. Penyesuaian Cepat Nada & Kecepatan -->
+                        <div class="pt-2 border-t border-slate-800 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Penyesuaian Cepat</span>
+                                <button type="button" onclick="resetTtsSliders()" class="text-[11px] text-indigo-400 hover:text-indigo-300">Reset</button>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-400">Nada (Pitch)</span>
+                                        <span id="ttsPitchVal" class="font-mono text-indigo-300">0 st</span>
+                                    </div>
+                                    <input type="range" id="ttsPitchSlider" min="-10" max="10" step="0.5" value="0" oninput="document.getElementById('ttsPitchVal').textContent = (this.value > 0 ? '+' : '') + this.value + ' st'" class="w-full">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-400">Kecepatan</span>
+                                        <span id="ttsSpeedVal" class="font-mono text-cyan-300">1.00x</span>
+                                    </div>
+                                    <input type="range" id="ttsSpeedSlider" min="0.7" max="1.4" step="0.05" value="1" oninput="document.getElementById('ttsSpeedVal').textContent = parseFloat(this.value).toFixed(2) + 'x'" class="w-full">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kolom Kanan: Kolom Narasi Tanpa Batas Karakter -->
+                <div class="lg:col-span-7 flex flex-col">
+                    <div class="glass-panel rounded-2xl p-5 flex-1 flex flex-col shadow-xl">
+                        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
+                            <div>
+                                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                    <span>📝</span> Kolom Narasi
+                                    <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                                        ∞ Tanpa Batas Karakter
+                                    </span>
+                                </h2>
+                                <p class="text-xs text-slate-400 mt-0.5">Tulis atau tempel naskah sepanjang apa pun. Teks panjang otomatis dibagi & digabung mulus.</p>
+                            </div>
+                            <div class="flex items-center gap-1.5">
+                                <button type="button" onclick="insertSampleText('ceria')" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Contoh Ceria</button>
+                                <button type="button" onclick="insertSampleText('puitis')" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Contoh Puitis</button>
+                                <button type="button" onclick="insertSampleText('sedih')" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">Contoh Sedih</button>
+                                <button type="button" onclick="clearNarration()" class="px-2.5 py-1.5 text-xs rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 transition" title="Hapus teks">Hapus</button>
+                            </div>
+                        </div>
+
+                        <!-- Textarea Tanpa Batas (Tidak ada atribut maxlength) -->
+                        <div class="relative flex-1 mt-4 flex flex-col">
+                            <textarea
+                                id="narrationInput"
+                                rows="11"
+                                oninput="updateNarrationStats()"
+                                placeholder="Ketik atau tempel naskah narasi Anda di sini tanpa batas karakter...&#10;&#10;Contoh: Selamat datang di VoxStudio AI! Suara yang hangat, jernih, dan penuh emosi siap menghidupkan setiap kata dalam cerita Anda."
+                                class="w-full flex-1 min-h-[260px] bg-slate-950/75 border border-slate-700/80 rounded-xl p-4 text-sm sm:text-base text-slate-100 placeholder-slate-500 leading-relaxed focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-y transition"
+                            ></textarea>
+                        </div>
+
+                        <!-- Statistik Naskah -->
+                        <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 bg-slate-900/60 px-3.5 py-2.5 rounded-xl border border-slate-800">
+                            <div class="flex flex-wrap items-center gap-3 sm:gap-4">
+                                <span>Karakter: <strong id="charCount" class="text-white font-mono">0</strong> <span class="text-emerald-400">(∞)</span></span>
+                                <span>Kata: <strong id="wordCount" class="text-white font-mono">0</strong></span>
+                                <span>Est. Durasi: <strong id="estDuration" class="text-cyan-300 font-mono">0 dtk</strong></span>
+                            </div>
+                            <span id="chunkInfo" class="text-[11px] text-indigo-300">Siap diproses (1 bagian)</span>
+                        </div>
+
+                        <!-- Progress Bar Generasi Multi-Bagian -->
+                        <div id="ttsProgressBox" class="hidden mt-4 space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span id="ttsProgressText" class="text-indigo-300 font-medium">Menyiapkan sintesis suara...</span>
+                                <span id="ttsProgressPct" class="font-mono text-slate-300">0%</span>
+                            </div>
+                            <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                                <div id="ttsProgressBar" class="h-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-all duration-300" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- Tombol Generate Suara -->
+                        <div class="mt-5 flex flex-col sm:flex-row gap-3">
+                            <button id="btnGenerateTTS" type="button" onclick="handleGenerateTTS()" class="flex-1 py-3.5 px-6 rounded-xl font-bold text-sm sm:text-base text-white bg-gradient-to-r from-indigo-600 via-indigo-500 to-cyan-500 hover:from-indigo-500 hover:to-cyan-400 shadow-lg shadow-indigo-600/25 active:scale-[0.99] transition flex items-center justify-center gap-2.5 disabled:opacity-50 disabled:cursor-not-allowed">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z" /></svg>
+                                <span>Buat Audio Suara</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 2: PENGUBAH SUARA (VOICE CHANGER & AI CONVERSION)     -->
+        <!-- ========================================================= -->
+        <section id="panelChanger" class="hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                <!-- Kolom Kiri: Input Audio Sumber -->
+                <div class="lg:col-span-5 space-y-5">
+                    <div class="glass-panel rounded-2xl p-5 space-y-4 shadow-xl">
+                        <div class="border-b border-slate-800 pb-3">
+                            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                <span>🎤</span> 1. Input Audio Sumber
+                            </h2>
+                            <p class="text-xs text-slate-400 mt-0.5">Rekam suara Anda, unggah file audio, atau ambil hasil TTS.</p>
+                        </div>
+
+                        <!-- Rekam Mikrofon -->
+                        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-semibold text-slate-300">Rekam Langsung dari Mikrofon</span>
+                                <span id="changerRecTimer" class="text-xs font-mono text-rose-400 hidden">00:00</span>
+                            </div>
+                            <button id="btnRecordChanger" type="button" onclick="toggleRecording('changer')" class="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition flex items-center justify-center gap-2">
+                                <span id="changerRecDot" class="w-3 h-3 rounded-full bg-white"></span>
+                                <span id="changerRecLabel">Mulai Rekam Suara</span>
+                            </button>
+                        </div>
+
+                        <!-- Unggah File Audio -->
+                        <div id="changerDropzone" ondragover="handleDropzoneDrag(event, 'changer', true)" ondragleave="handleDropzoneDrag(event, 'changer', false)" ondrop="handleDropzoneDrop(event, 'changer')" class="relative flex flex-col items-center justify-center w-full p-5 border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl bg-slate-900/50 hover:bg-slate-900/80 transition text-center">
+                            <input id="changerFileInput" type="file" accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg,.aac,.flac,.opus,.webm,.mp4" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onchange="handleAudioUpload(event, 'changer')">
+                            <svg class="w-8 h-8 text-indigo-400 mb-2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" /></svg>
+                            <span class="text-sm font-semibold text-slate-200 pointer-events-none">Ketuk / Tarik File Audio ke Sini</span>
+                            <span class="text-xs text-slate-400 mt-1 pointer-events-none">Mendukung MP3, WAV, M4A, OGG, AAC, OPUS, MP4</span>
+                        </div>
+
+                        <!-- Ambil dari Hasil TTS Terakhir -->
+                        <button type="button" onclick="loadLastAudioToChanger()" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center justify-center gap-2">
+                            <span>⚡</span> Gunakan Audio Output Terakhir sebagai Sumber
+                        </button>
+
+                        <!-- Status Audio Sumber Terpilih -->
+                        <div id="changerSourceStatus" class="hidden p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-emerald-300 truncate max-w-[200px]" id="changerSourceName">Audio Siap</span>
+                                <span class="text-[11px] font-mono text-emerald-200" id="changerSourceDur">0.0 dtk</span>
+                            </div>
+                            <audio id="changerSourcePreview" controls class="w-full h-9 rounded-lg"></audio>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Kolom Kanan: Mode Pengubah Suara (DSP FX & AI Voice Clone Conversion) -->
+                <div class="lg:col-span-7 space-y-5">
+                    <div class="glass-panel rounded-2xl p-5 space-y-5 shadow-xl">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                <span>🎛️</span> 2. Pengubah Suara (Voice Changer)
+                            </h2>
+                            <div class="flex bg-slate-900 p-1 rounded-lg border border-slate-800">
+                                <button id="vcModeFxBtn" type="button" onclick="setVcMode('fx')" class="px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 text-white transition">Efek DSP Instan</button>
+                                <button id="vcModeCloneBtn" type="button" onclick="setVcMode('clone')" class="px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-white transition">Ubah ke Suara Kloning (AI)</button>
+                            </div>
+                        </div>
+
+                        <!-- MODE A: Efek DSP Instan -->
+                        <div id="vcPanelFx" class="space-y-5">
+                            <div>
+                                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2.5">
+                                    Preset Pengubah Suara
+                                </label>
+                                <div id="vcPresetGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                    <!-- Diisi otomatis oleh JavaScript -->
+                                </div>
+                            </div>
+
+                            <!-- Kontrol Manual DSP -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-800">
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-300">Pitch / Nada</span>
+                                        <span id="vcPitchVal" class="font-mono text-indigo-300">0 st</span>
+                                    </div>
+                                    <input type="range" id="vcPitch" min="-12" max="12" step="0.5" value="0" oninput="updateVcLabels()" class="w-full">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-300">Kecepatan (Tempo)</span>
+                                        <span id="vcSpeedVal" class="font-mono text-cyan-300">1.00x</span>
+                                    </div>
+                                    <input type="range" id="vcSpeed" min="0.65" max="1.6" step="0.05" value="1" oninput="updateVcLabels()" class="w-full">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-300">Bass (Low EQ)</span>
+                                        <span id="vcBassVal" class="font-mono text-emerald-300">0 dB</span>
+                                    </div>
+                                    <input type="range" id="vcBass" min="-12" max="14" step="1" value="0" oninput="updateVcLabels()" class="w-full">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-300">Treble (High EQ)</span>
+                                        <span id="vcTrebleVal" class="font-mono text-amber-300">0 dB</span>
+                                    </div>
+                                    <input type="range" id="vcTreble" min="-12" max="14" step="1" value="0" oninput="updateVcLabels()" class="w-full">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-300">Efek Gema (Echo/Reverb)</span>
+                                        <span id="vcEchoVal" class="font-mono text-purple-300">0%</span>
+                                    </div>
+                                    <input type="range" id="vcEcho" min="0" max="100" step="5" value="0" oninput="updateVcLabels()" class="w-full">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1">
+                                        <span class="text-slate-300">Modulasi Robot / Radio</span>
+                                        <span id="vcModVal" class="font-mono text-rose-300">Mati</span>
+                                    </div>
+                                    <select id="vcModType" onchange="updateVcLabels()" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none">
+                                        <option value="none">Mati (Jernih)</option>
+                                        <option value="robot">Robot / Cyborg</option>
+                                        <option value="radio">Radio / Telepon Klasik</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <button id="btnApplyVoiceFx" type="button" onclick="applyVoiceChangerFX()" class="w-full py-3.5 px-6 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+                                <span>✨</span> Terapkan Efek Pengubah Suara & Siapkan MP3
+                            </button>
+                        </div>
+
+                        <!-- MODE B: Ubah Audio Sumber ke Suara Kloning Referensi (AI Speech-to-Speech) -->
+                        <div id="vcPanelClone" class="hidden space-y-4">
+                            <div class="p-4 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-xs text-cyan-100 leading-relaxed">
+                                <strong class="text-cyan-300">AI Speech-to-Speech Voice Conversion:</strong> AI akan mendengarkan ucapan dari audio sumber Anda, menangkap intonasinya, lalu menyuarakannya kembali menggunakan <strong>karakter suara referensi yang telah Anda kloning</strong>!
+                            </div>
+
+                            <div>
+                                <label for="vcCloneTargetSelect" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                    Pilih Target Suara Kloning Referensi
+                                </label>
+                                <select id="vcCloneTargetSelect" class="w-full bg-slate-900/90 border border-slate-700 text-slate-100 rounded-xl px-4 py-3 text-sm focus:ring-2 focus:ring-cyan-500 outline-none">
+                                    <option value="">-- Belum ada profil suara kloning --</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="vcCloneEmotion" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                    Emosi Hasil Konversi
+                                </label>
+                                <select id="vcCloneEmotion" class="w-full bg-slate-900/90 border border-slate-700 text-slate-100 rounded-xl px-4 py-3 text-sm outline-none">
+                                    <option value="auto">Ikuti Emosi & Intonasi Audio Sumber</option>
+                                    <option value="Ceria">Ceria & Bersemangat</option>
+                                    <option value="Sedih">Sedih & Menyentuh</option>
+                                    <option value="Puitis">Puitis & Syahdu</option>
+                                    <option value="Profesional">Profesional & Tegas</option>
+                                    <option value="Santai">Santai & Ramah</option>
+                                </select>
+                            </div>
+
+                            <div id="vcCloneEmptyHint" class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex items-center justify-between gap-2">
+                                <span>Belum punya suara referensi? Buat dulu di tab Kloning Suara.</span>
+                                <button type="button" onclick="switchTab('clone')" class="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-semibold whitespace-nowrap">Buka Tab Kloning</button>
+                            </div>
+
+                            <button id="btnConvertToClone" type="button" onclick="handleConvertSourceToClonedVoice()" class="w-full py-3.5 px-6 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 shadow-lg shadow-cyan-600/20 transition flex items-center justify-center gap-2">
+                                <span>🧬</span> Ubah Suara Sumber ke Suara Referensi (AI)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- TAB 3: KLONING SUARA REFERENSI (AI VOICE CLONER)          -->
+        <!-- ========================================================= -->
+        <section id="panelClone" class="hidden space-y-6">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+                <!-- Kolom Kiri: Form Unggah / Rekam Suara Referensi -->
+                <div class="lg:col-span-6 space-y-5">
+                    <div class="glass-panel rounded-2xl p-5 space-y-4 shadow-xl">
+                        <div class="border-b border-slate-800 pb-3">
+                            <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                <span>🧬</span> Kloning Karakter Suara Referensi
+                            </h2>
+                            <p class="text-xs text-slate-400 mt-1">
+                                Impor file audio atau rekam sampel suara referensi (5–20 detik, suara jernih tanpa musik). Mesin akustik & AI akan menganalisis warna vokal, nada dasar (Hz), ritme, dan gaya bicaranya agar bisa dipakai di TTS maupun Voice Changer.
+                            </p>
+                        </div>
+
+                        <!-- Nama Profil Suara -->
+                        <div>
+                            <label for="cloneProfileName" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">
+                                Nama Suara Referensi
+                            </label>
+                            <input type="text" id="cloneProfileName" placeholder="Misal: Suara Narator Dokumenter / Suara Saya" class="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:ring-2 focus:ring-cyan-500 outline-none">
+                        </div>
+
+                        <!-- Rekam Referensi -->
+                        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-semibold text-slate-300">Rekam Sampel Suara Referensi</span>
+                                <span id="cloneRecTimer" class="text-xs font-mono text-rose-400 hidden">00:00</span>
+                            </div>
+                            <button id="btnRecordClone" type="button" onclick="toggleRecording('clone')" class="w-full py-2.5 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition flex items-center justify-center gap-2">
+                                <span id="cloneRecDot" class="w-2.5 h-2.5 rounded-full bg-white"></span>
+                                <span id="cloneRecLabel">Rekam Sampel Referensi</span>
+                            </button>
+                        </div>
+
+                        <!-- Unggah File Referensi -->
+                        <div id="cloneDropzone" ondragover="handleDropzoneDrag(event, 'clone', true)" ondragleave="handleDropzoneDrag(event, 'clone', false)" ondrop="handleDropzoneDrop(event, 'clone')" class="relative flex flex-col items-center justify-center w-full p-6 border-2 border-dashed border-cyan-500/40 hover:border-cyan-400 rounded-xl bg-slate-900/60 hover:bg-slate-900/90 transition text-center">
+                            <input id="cloneFileInput" type="file" accept="audio/*,video/mp4,video/webm,.mp3,.wav,.m4a,.ogg,.aac,.flac,.opus,.webm,.mp4" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onchange="handleAudioUpload(event, 'clone')">
+                            <svg class="w-9 h-9 text-cyan-400 mb-2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16.5V9.75m0 0l3 3m-3-3l-3 3M6.75 19.5a4.5 4.5 0 01-1.41-8.775 5.25 5.25 0 0110.233-2.33 3 3 0 013.758 3.848A3.752 3.752 0 0118 19.5H6.75z" /></svg>
+                            <span class="text-sm font-bold text-slate-100 pointer-events-none">Impor File Suara Referensi</span>
+                            <span class="text-xs text-slate-400 mt-1 pointer-events-none">Ketuk di sini atau tarik file MP3, WAV, M4A, OGG, AAC, OPUS, MP4</span>
+                            <span class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-cyan-500/20 text-cyan-200 text-xs font-semibold pointer-events-none">
+                                📂 Pilih dari Penyimpanan Perangkat
+                            </span>
+                        </div>
+
+                        <!-- Tombol Impor Alternatif (Eksplisit untuk Mobile & Output Terakhir) -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button type="button" onclick="triggerFilePicker('cloneFileInput')" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center justify-center gap-1.5">
+                                <span>📁</span> Buka File Manager
+                            </button>
+                            <button type="button" onclick="loadLastAudioToClone()" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700 transition flex items-center justify-center gap-1.5">
+                                <span>⚡</span> Pakai Audio Output Terakhir
+                            </button>
+                        </div>
+
+                        <!-- Status Proses Muat / Analisis -->
+                        <div id="cloneAnalysisStatus" class="hidden p-3 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-xs text-indigo-200 flex items-center gap-2.5">
+                            <span class="inline-block w-3.5 h-3.5 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin shrink-0"></span>
+                            <span id="cloneAnalysisStatusText">Memproses sampel suara referensi...</span>
+                        </div>
+
+                        <!-- Preview Sampel Referensi -->
+                        <div id="cloneSourceStatus" class="hidden p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 space-y-2">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-cyan-300 truncate" id="cloneSourceName">Sampel Siap</span>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <span class="text-[11px] font-mono text-cyan-200" id="cloneSourceDur">0.0 dtk</span>
+                                    <button type="button" onclick="clearCloneSource()" class="text-xs text-slate-400 hover:text-rose-400" title="Hapus sampel">✕</button>
+                                </div>
+                            </div>
+                            <audio id="cloneSourcePreview" controls class="w-full h-9 rounded-lg"></audio>
+                        </div>
+
+                        <!-- Tombol Analisis & Kloning -->
+                        <button id="btnAnalyzeClone" type="button" onclick="handleAnalyzeReferenceVoice()" class="w-full py-3.5 px-6 rounded-xl font-bold text-sm text-white bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span>🔬</span> Analisis & Kloning Suara Referensi
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Kolom Kanan: Daftar Profil Suara Kloning Tersimpan -->
+                <div class="lg:col-span-6 space-y-5">
+                    <div class="glass-panel rounded-2xl p-5 shadow-xl h-full flex flex-col">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+                            <div>
+                                <h2 class="text-base font-bold text-white flex items-center gap-2">
+                                    <span>📚</span> Perpustakaan Suara Kloning
+                                </h2>
+                                <p class="text-xs text-slate-400 mt-0.5">Profil tersimpan otomatis di perangkat Anda.</p>
+                            </div>
+                        </div>
+
+                        <div id="clonedProfilesList" class="space-y-3 flex-1">
+                            <!-- Diisi otomatis oleh JavaScript -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- AUDIO OUTPUT STUDIO & TOMBOL UNDUH MP3 (GLOBAL DECK)      -->
+        <!-- ========================================================= -->
+        <section id="outputAudioSection" class="glass-panel rounded-2xl p-5 shadow-2xl border border-indigo-500/25">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 9l10.5-3m0 6.553v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 11-.99-3.467l2.31-.66a2.25 2.25 0 001.632-2.163zm0 0V2.25L9 5.25v10.303m0 0v3.75a2.25 2.25 0 01-1.632 2.163l-1.32.377a1.803 1.803 0 01-.99-3.467l2.31-.66A2.25 2.25 0 009 15.553z" /></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-sm sm:text-base font-bold text-white" id="outputTitle">Output Audio Studio</h3>
+                        <p class="text-xs text-slate-400" id="outputMeta">Buat narasi TTS atau ubah suara untuk memutar & mengunduh file MP3.</p>
+                    </div>
+                </div>
+
+                <!-- Tombol Aksi Output & Unduh MP3 -->
+                <div class="flex flex-wrap items-center gap-2.5">
+                    <button id="btnSendToChanger" type="button" onclick="loadLastAudioToChanger(true)" disabled class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition disabled:opacity-40 disabled:cursor-not-allowed">
+                        🎛️ Edit di Voice Changer
+                    </button>
+                    <button id="btnDownloadMp3" type="button" onclick="downloadCurrentAudioAsMp3()" disabled class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 shadow-lg shadow-emerald-600/25 transition flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>
+                        <span id="downloadMp3Label">Unduh MP3 (Simpan ke Perangkat)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Visualizer Gelombang Audio + Pemutar -->
+            <div class="mt-4 space-y-3">
+                <div id="visualizerContainer" class="w-full h-20 rounded-xl bg-slate-950/90 border border-slate-800 overflow-hidden relative">
+                    <canvas id="audioVisualizer" class="w-full h-full block"></canvas>
+                    <div id="visualizerPlaceholder" class="absolute inset-0 flex items-center justify-center text-xs text-slate-500 pointer-events-none">
+                        Visualisasi spektrum audio akan tampil di sini saat diputar
+                    </div>
+                </div>
+
+                <!-- Kontrol Pemutar Kustom & Native -->
+                <div class="flex items-center gap-3 bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                    <button id="btnPlayPause" type="button" onclick="toggleOutputPlayback()" disabled class="w-11 h-11 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center shrink-0 transition disabled:opacity-40">
+                        <svg id="playIcon" class="w-5 h-5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg id="pauseIcon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+                    <div class="flex-1 space-y-1">
+                        <input type="range" id="audioSeekBar" min="0" max="100" value="0" step="0.1" disabled oninput="seekOutputAudio(this.value)" class="w-full">
+                        <div class="flex justify-between text-[11px] font-mono text-slate-400">
+                            <span id="audioCurrentTime">00:00</span>
+                            <span id="audioTotalTime">00:00</span>
+                        </div>
+                    </div>
+                </div>
+                <audio id="hiddenAudioElement" class="hidden" crossorigin="anonymous"></audio>
+            </div>
+
+            <!-- Riwayat Audio Sesi Ini -->
+            <div id="historyWrapper" class="hidden mt-5 pt-4 border-t border-slate-800">
+                <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Riwayat Audio Sesi Ini</h4>
+                <div id="historyList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    <!-- Diisi oleh JavaScript -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- LOGIKA JAVASCRIPT LENGKAP                                 -->
+    <!-- ========================================================= -->
+    <script>
+        // ============================================================
+        // 1. KONFIGURASI API GEMINI & TEMPLATE PREVIEW
+        // ============================================================
+        const apiKey = ""; // Disediakan otomatis oleh runtime environment
+        const GEMINI_TTS_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`;
+        const GEMINI_TEXT_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+        const DEFAULT_PREVIEW_TEXT = "Selamat datang di Vox Studio gais, semoga puas yaa cok!";
+
+        // ============================================================
+        // 2. KATALOG KARAKTER SUARA (PRIA & WANITA), EMOSI & PRESET FX
+        // ============================================================
+        const VOICE_CATALOG = {
+            male: [
+                {
+                    id: 'Charon',
+                    label: 'Pria Berwibawa & Informatif',
+                    desc: 'Vokal bariton yang stabil, tegas, dan jernih. Ideal untuk narasi dokumenter, berita, dan edukasi.',
+                    styleHint: 'pria dewasa yang berwibawa, jernih, dan profesional'
+                },
+                {
+                    id: 'Puck',
+                    label: 'Pria Muda & Ramah (Podcast)',
+                    desc: 'Suara pria muda yang dinamis, komunikatif, dan bersahabat. Cocok untuk konten YouTube & podcast.',
+                    styleHint: 'pria muda yang ramah, santai, dan komunikatif'
+                },
+                {
+                    id: 'Gacrux',
+                    label: 'Pria Dewasa Hangat (Storyteller)',
+                    desc: 'Nada suara matang, tenang, dan hangat di telinga. Sangat cocok untuk audiobook dan cerita panjang.',
+                    styleHint: 'pria dewasa yang hangat, tenang, dan bercerita dengan nyaman'
+                },
+                {
+                    id: 'Fenrir',
+                    label: 'Pria Energik & Antusias',
+                    desc: 'Intonasi penuh tenaga dan ekspresif. Cocok untuk iklan promo, gaming, dan motivasi.',
+                    styleHint: 'pria yang penuh semangat, energik, dan ekspresif'
+                },
+                {
+                    id: 'Algenib',
+                    label: 'Pria Berat & Serak Sinematik',
+                    desc: 'Warna suara bass rendah dan dalam penuh karisma. Cocok untuk trailer film, misteri, dan horor.',
+                    styleHint: 'pria bersuara berat, dalam, dan dramatis'
+                },
+                {
+                    id: 'Orus',
+                    label: 'Pria Tegas & Profesional',
+                    desc: 'Artikulasi tajam, rapi, dan meyakinkan untuk presentasi bisnis serta narasi formal.',
+                    styleHint: 'pria tegas, lugas, dan meyakinkan'
+                }
+            ],
+            female: [
+                {
+                    id: 'Zephyr',
+                    label: 'Wanita Cerah & Ceria',
+                    desc: 'Suara wanita segar, ringan, dan penuh keceriaan. Cocok untuk vlog, konten lifestyle, dan iklan.',
+                    styleHint: 'wanita bersuara cerah, ceria, dan penuh semangat'
+                },
+                {
+                    id: 'Sulafat',
+                    label: 'Wanita Hangat & Menenangkan',
+                    desc: 'Vokal hangat yang lembut dan ramah, pas untuk narasi cerita, relaksasi, dan layanan pelanggan.',
+                    styleHint: 'wanita bersuara hangat, lembut, dan menenangkan'
+                },
+                {
+                    id: 'Vindemiatrix',
+                    label: 'Wanita Lembut & Puitis',
+                    desc: 'Alunan suara halus, syahdu, dan penuh penghayatan. Ideal untuk puisi, romansa, dan kisah sedih.',
+                    styleHint: 'wanita bersuara sangat lembut, puitis, dan penuh perasaan'
+                },
+                {
+                    id: 'Aoede',
+                    label: 'Wanita Santai & Modern',
+                    desc: 'Pembawaan natural seperti obrolan sehari-hari yang kekinian dan mengalir ringan.',
+                    styleHint: 'wanita modern yang santai, natural, dan mengalir'
+                },
+                {
+                    id: 'Kore',
+                    label: 'Wanita Tegas & Presenter Berita',
+                    desc: 'Artikulasi sangat jelas, percaya diri, dan formal. Cocok untuk presenter berita dan edukasi.',
+                    styleHint: 'wanita presenter berita yang tegas, jelas, dan profesional'
+                },
+                {
+                    id: 'Leda',
+                    label: 'Wanita Muda & Lincah',
+                    desc: 'Suara remaja/muda yang ekspresif, manis, dan hidup untuk animasi atau cerita ringan.',
+                    styleHint: 'wanita muda yang manis, lincah, dan ekspresif'
+                }
+            ]
+        };
+
+        const EMOTION_CATALOG = [
+            { id: 'ceria', label: 'Ceria', icon: '😊', prompt: 'dengan nada ceria, gembira, senyum terdengar di suara, dan penuh energi positif' },
+            { id: 'sedih', label: 'Sedih', icon: '😢', prompt: 'dengan nada sedih, lirih, sedikit bergetar emosional, tempo perlahan, dan menyentuh hati' },
+            { id: 'puitis', label: 'Puitis', icon: '🌙', prompt: 'dengan gaya puitis, syahdu, mengalun lembut, berirama indah, dan jeda yang penuh penghayatan' },
+            { id: 'formal', label: 'Berita/Formal', icon: '📰', prompt: 'dengan gaya presenter berita yang formal, rapi, lugas, dan berwibawa' },
+            { id: 'santai', label: 'Santai', icon: '☕', prompt: 'dengan gaya obrolan santai, akrab, natural seperti berbicara dengan sahabat' },
+            { id: 'semangat', label: 'Semangat', icon: '🔥', prompt: 'dengan penuh antusiasme, memotivasi, berapi-api, dan meyakinkan' },
+            { id: 'romantis', label: 'Romantis', icon: '💖', prompt: 'dengan nada lembut, mesra, hangat, dan penuh kasih sayang' },
+            { id: 'misterius', label: 'Misterius', icon: '👻', prompt: 'dengan suara pelan yang mencekam, misterius, dan penuh ketegangan' },
+            { id: 'tegas', label: 'Tegas', icon: '⚡', prompt: 'dengan intonasi tegas, mantap, penuh keyakinan, dan berkarisma' }
+        ];
+
+        const VC_PRESETS = [
+            { id: 'normal', label: 'Asli', icon: '🔊', pitch: 0, speed: 1.0, bass: 0, treble: 0, echo: 0, mod: 'none' },
+            { id: 'deep_male', label: 'Pria Berat', icon: '🧔', pitch: -4.5, speed: 0.96, bass: 7, treble: -2, echo: 10, mod: 'none' },
+            { id: 'female', label: 'Suara Wanita', icon: '👩', pitch: 4.5, speed: 1.02, bass: -4, treble: 5, echo: 0, mod: 'none' },
+            { id: 'chipmunk', label: 'Kartun/Tupai', icon: '🐿️', pitch: 8.5, speed: 1.18, bass: -6, treble: 6, echo: 0, mod: 'none' },
+            { id: 'robot', label: 'Robot AI', icon: '🤖', pitch: -1, speed: 1.0, bass: 2, treble: 4, echo: 25, mod: 'robot' },
+            { id: 'radio', label: 'Radio Klasik', icon: '📻', pitch: 0, speed: 1.0, bass: -8, treble: 6, echo: 5, mod: 'radio' },
+            { id: 'cinema', label: 'Gema Sinema', icon: '🎬', pitch: -2, speed: 0.94, bass: 5, treble: 2, echo: 55, mod: 'none' },
+            { id: 'horror', label: 'Horor/Monster', icon: '👹', pitch: -7.5, speed: 0.85, bass: 10, treble: -4, echo: 45, mod: 'none' }
+        ];
+
+        // ============================================================
+        // 3. STATE APLIKASI TERPUSAT
+        // ============================================================
+        const state = {
+            activeTab: 'tts',
+            ttsVoiceSource: 'preset', // 'preset' | 'cloned'
+            selectedGender: 'male',
+            selectedVoiceId: 'Charon',
+            selectedEmotion: 'ceria',
+            vcMode: 'fx', // 'fx' | 'clone'
+            selectedVcPreset: 'normal',
+
+            // State Preview Suara Karakter
+            previewCache: {}, // key -> objectUrl
+            previewRequestId: 0,
+            loadingPreviewId: null,
+            playingPreviewId: null,
+
+            // Audio sumber untuk Voice Changer & Voice Cloner
+            changerSource: null,
+            cloneSource: null,
+
+            // Daftar profil suara referensi yang sudah dikloning
+            clonedProfiles: [],
+
+            // Output Studio aktif & Riwayat
+            currentOutput: null,
+            history: [],
+
+            // Perekaman Mikrofon
+            mediaRecorder: null,
+            recordingChunks: [],
+            recordingTarget: null,
+            recordingInterval: null,
+            recordingSeconds: 0,
+
+            // Visualizer WebAudio
+            audioCtx: null,
+            analyser: null,
+            mediaElementSource: null,
+            visualizerAnimId: null
+        };
+
+        // ============================================================
+        // 4. INISIALISASI APLIKASI SAAT HALAMAN SIAP
+        // ============================================================
+        window.onload = function () {
+            try {
+                loadClonedProfiles();
+                selectGender('male', true);
+                renderEmotionGrid();
+                renderVcPresets();
+                selectVcPreset('normal');
+                renderClonedProfilesUI();
+                updateNarrationStats();
+                setupAudioPlayerListeners();
+                setupPreviewAudioListeners();
+                setupVisualizerCanvas();
+            } catch (err) {
+                console.error("Gagal menginisialisasi VoxStudio AI:", err);
+                showToast("Terjadi kendala saat inisialisasi: " + err.message, "error");
+            }
+        };
+
+        // ============================================================
+        // 5. UTILITAS UI, NOTIFIKASI TOAST & NAVIGASI TAB
+        // ============================================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            if (!container) return;
+
+            const colors = {
+                info: 'bg-slate-900/95 border-indigo-500/60 text-indigo-100',
+                success: 'bg-slate-900/95 border-emerald-500/60 text-emerald-100',
+                warning: 'bg-slate-900/95 border-amber-500/60 text-amber-100',
+                error: 'bg-slate-900/95 border-rose-500/60 text-rose-100'
+            };
+            const icons = { info: 'ℹ️', success: '✅', warning: '⚠️', error: '❌' };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto p-3.5 rounded-xl border shadow-2xl backdrop-blur-md text-xs sm:text-sm flex items-start gap-2.5 transition-all duration-300 translate-x-6 opacity-0 ${colors[type] || colors.info}`;
+            toast.innerHTML = `<span class="shrink-0 mt-0.5">${icons[type] || 'ℹ️'}</span><span class="flex-1 leading-snug">${escapeHtml(message)}</span>`;
+
+            container.appendChild(toast);
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-x-6', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-x-6', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 4200);
+        }
+
+        function escapeHtml(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function switchTab(tab) {
+            state.activeTab = tab;
+            const panels = { tts: 'panelTTS', changer: 'panelChanger', clone: 'panelClone' };
+            const btns = { tts: 'tabBtnTTS', changer: 'tabBtnChanger', clone: 'tabBtnClone' };
+
+            Object.keys(panels).forEach(k => {
+                const panelEl = document.getElementById(panels[k]);
+                const btnEl = document.getElementById(btns[k]);
+                if (!panelEl || !btnEl) return;
+
+                if (k === tab) {
+                    panelEl.classList.remove('hidden');
+                    btnEl.classList.add('bg-indigo-600', 'text-white', 'shadow-md', 'font-semibold');
+                    btnEl.classList.remove('text-slate-400', 'font-medium');
+                } else {
+                    panelEl.classList.add('hidden');
+                    btnEl.classList.remove('bg-indigo-600', 'text-white', 'shadow-md', 'font-semibold');
+                    btnEl.classList.add('text-slate-400', 'font-medium');
+                }
+            });
+        }
+
+        function setTtsVoiceSource(source) {
+            state.ttsVoiceSource = source;
+            stopVoicePreview();
+            const presetBtn = document.getElementById('btnSourcePreset');
+            const clonedBtn = document.getElementById('btnSourceCloned');
+            const presetBox = document.getElementById('ttsPresetVoiceBox');
+            const clonedBox = document.getElementById('ttsClonedVoiceBox');
+
+            if (source === 'preset') {
+                presetBtn.className = 'p-3 rounded-xl border text-sm font-semibold transition flex items-center justify-center gap-2 bg-indigo-600/20 border-indigo-500 text-indigo-200';
+                clonedBtn.className = 'p-3 rounded-xl border text-sm font-medium transition flex items-center justify-center gap-2 bg-slate-900/70 border-slate-700/80 text-slate-400 hover:text-white';
+                presetBox.classList.remove('hidden');
+                clonedBox.classList.add('hidden');
+            } else {
+                clonedBtn.className = 'p-3 rounded-xl border text-sm font-semibold transition flex items-center justify-center gap-2 bg-cyan-600/20 border-cyan-500 text-cyan-200';
+                presetBtn.className = 'p-3 rounded-xl border text-sm font-medium transition flex items-center justify-center gap-2 bg-slate-900/70 border-slate-700/80 text-slate-400 hover:text-white';
+                clonedBox.classList.remove('hidden');
+                presetBox.classList.add('hidden');
+            }
+        }
+
+        function selectGender(gender, isInit = false) {
+            state.selectedGender = gender;
+            stopVoicePreview();
+            const maleBtn = document.getElementById('genderMaleBtn');
+            const femaleBtn = document.getElementById('genderFemaleBtn');
+            const label = document.getElementById('voiceTypeGenderLabel');
+
+            if (gender === 'male') {
+                maleBtn.className = 'p-3 rounded-xl border text-sm font-semibold transition flex items-center justify-center gap-2 bg-cyan-500/15 border-cyan-500/70 text-cyan-200 shadow-inner';
+                femaleBtn.className = 'p-3 rounded-xl border text-sm font-medium transition flex items-center justify-center gap-2 bg-slate-900/70 border-slate-700/80 text-slate-400 hover:text-white';
+                label.textContent = 'Pria';
+                label.className = 'text-cyan-400';
+            } else {
+                femaleBtn.className = 'p-3 rounded-xl border text-sm font-semibold transition flex items-center justify-center gap-2 bg-pink-500/15 border-pink-500/70 text-pink-200 shadow-inner';
+                maleBtn.className = 'p-3 rounded-xl border text-sm font-medium transition flex items-center justify-center gap-2 bg-slate-900/70 border-slate-700/80 text-slate-400 hover:text-white';
+                label.textContent = 'Wanita';
+                label.className = 'text-pink-400';
+            }
+            populateVoiceDropdown();
+
+            if (!isInit && isAutoPreviewEnabled()) {
+                previewPresetVoiceById(state.selectedVoiceId);
+            }
+        }
+
+        function populateVoiceDropdown() {
+            const select = document.getElementById('ttsVoiceType');
+            const voices = VOICE_CATALOG[state.selectedGender];
+            state.selectedVoiceId = voices[0].id;
+            select.innerHTML = voices.map(v => `<option value="${v.id}">${v.label} (${v.id})</option>`).join('');
+            select.value = state.selectedVoiceId;
+            renderVoiceCards();
+            updateVoiceDescription();
+        }
+
+        function renderVoiceCards() {
+            const container = document.getElementById('voiceCardsList');
+            if (!container) return;
+            const voices = VOICE_CATALOG[state.selectedGender];
+            const isFemale = state.selectedGender === 'female';
+
+            container.innerHTML = voices.map(v => {
+                const isSelected = v.id === state.selectedVoiceId;
+                const isLoading = state.loadingPreviewId === v.id;
+                const isPlaying = state.playingPreviewId === v.id;
+
+                const activeBorder = isFemale
+                    ? 'bg-pink-500/15 border-pink-500/60 shadow-sm'
+                    : 'bg-cyan-500/15 border-cyan-500/60 shadow-sm';
+
+                let btnContent = '<svg class="w-3.5 h-3.5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+                let btnLabel = 'Dengar';
+                let btnStyle = 'bg-slate-800 hover:bg-indigo-600 text-slate-200 hover:text-white border-slate-700';
+
+                if (isLoading) {
+                    btnContent = '<span class="inline-block w-3 h-3 border-2 border-cyan-300 border-t-transparent rounded-full animate-spin"></span>';
+                    btnLabel = 'Memuat';
+                    btnStyle = 'bg-cyan-500/20 text-cyan-200 border-cyan-500/50';
+                } else if (isPlaying) {
+                    btnContent = '<span class="flex items-end gap-0.5 h-3.5"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></span>';
+                    btnLabel = 'Stop';
+                    btnStyle = 'bg-cyan-500/25 text-cyan-200 border-cyan-400';
+                }
+
+                return `
+                    <div onclick="selectVoiceCard('${v.id}')" class="flex items-center justify-between gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
+                        isSelected ? activeBorder : 'bg-slate-900/65 border-slate-800 hover:border-slate-600'
+                    }">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full shrink-0 ${isSelected ? (isFemale ? 'bg-pink-400' : 'bg-cyan-400') : 'bg-slate-600'}"></span>
+                                <span class="text-xs font-semibold ${isSelected ? 'text-white' : 'text-slate-200'} truncate">${escapeHtml(v.label)}</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400 truncate mt-0.5 pl-3.5">${escapeHtml(v.id)} • ${escapeHtml(v.desc)}</p>
+                        </div>
+                        <button type="button" onclick="event.stopPropagation(); handleCardPreviewClick('${v.id}')" class="px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition flex items-center gap-1.5 shrink-0 ${btnStyle}" title="Dengar preview suara ${escapeHtml(v.label)}">
+                            ${btnContent}
+                            <span>${btnLabel}</span>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            updateMainPreviewButtonUI();
+        }
+
+        function selectVoiceCard(voiceId) {
+            state.selectedVoiceId = voiceId;
+            document.getElementById('ttsVoiceType').value = voiceId;
+            updateVoiceDescription();
+            renderVoiceCards();
+
+            if (isAutoPreviewEnabled()) {
+                previewPresetVoiceById(voiceId);
+            }
+        }
+
+        function handleVoiceDropdownChange() {
+            const voiceId = document.getElementById('ttsVoiceType').value;
+            state.selectedVoiceId = voiceId;
+            updateVoiceDescription();
+            renderVoiceCards();
+
+            if (isAutoPreviewEnabled()) {
+                previewPresetVoiceById(voiceId);
+            }
+        }
+
+        function handleCardPreviewClick(voiceId) {
+            if (state.playingPreviewId === voiceId || state.loadingPreviewId === voiceId) {
+                stopVoicePreview();
+                return;
+            }
+            state.selectedVoiceId = voiceId;
+            document.getElementById('ttsVoiceType').value = voiceId;
+            updateVoiceDescription();
+            previewPresetVoiceById(voiceId);
+        }
+
+        function updateVoiceDescription() {
+            const select = document.getElementById('ttsVoiceType');
+            const voices = VOICE_CATALOG[state.selectedGender];
+            const found = voices.find(v => v.id === select.value) || voices[0];
+            document.getElementById('voiceTypeDesc').textContent = found ? found.desc : '';
+        }
+
+        function isAutoPreviewEnabled() {
+            const el = document.getElementById('autoPreviewToggle');
+            return el ? el.checked : false;
+        }
+
+        function resetPreviewTemplate() {
+            const el = document.getElementById('previewTemplateInput');
+            if (el) el.value = DEFAULT_PREVIEW_TEXT;
+        }
+
+        function getPreviewTemplateText() {
+            const el = document.getElementById('previewTemplateInput');
+            const val = el ? el.value.trim() : '';
+            return val || DEFAULT_PREVIEW_TEXT;
+        }
+
+        // ============================================================
+        // 5B. SISTEM PREVIEW SUARA KARAKTER (INSTAN + CACHE)
+        // ============================================================
+        function setupPreviewAudioListeners() {
+            const previewEl = document.getElementById('voicePreviewAudio');
+            if (!previewEl) return;
+
+            previewEl.addEventListener('ended', () => {
+                state.playingPreviewId = null;
+                state.loadingPreviewId = null;
+                renderVoiceCards();
+                updateClonePreviewBtnUI(false);
+            });
+
+            previewEl.addEventListener('error', () => {
+                state.playingPreviewId = null;
+                state.loadingPreviewId = null;
+                renderVoiceCards();
+                updateClonePreviewBtnUI(false);
+            });
+        }
+
+        function stopVoicePreview() {
+            state.previewRequestId++;
+            const previewEl = document.getElementById('voicePreviewAudio');
+            if (previewEl) {
+                previewEl.pause();
+                previewEl.currentTime = 0;
+            }
+            state.playingPreviewId = null;
+            state.loadingPreviewId = null;
+            renderVoiceCards();
+            updateClonePreviewBtnUI(false);
+        }
+
+        function updateMainPreviewButtonUI() {
+            const iconEl = document.getElementById('btnPreviewSelectedIcon');
+            const textEl = document.getElementById('btnPreviewSelectedText');
+            if (!iconEl || !textEl) return;
+
+            if (state.loadingPreviewId === state.selectedVoiceId) {
+                iconEl.textContent = '⏳';
+                textEl.textContent = 'Memuat...';
+            } else if (state.playingPreviewId === state.selectedVoiceId) {
+                iconEl.textContent = '⏹';
+                textEl.textContent = 'Stop';
+            } else {
+                iconEl.textContent = '🔊';
+                textEl.textContent = 'Preview';
+            }
+        }
+
+        function updateClonePreviewBtnUI(stateMode) {
+            const btn = document.getElementById('btnPreviewSelectedClone');
+            if (!btn) return;
+            if (stateMode === 'loading') {
+                btn.innerHTML = '<span>⏳</span> Memuat...';
+            } else if (stateMode === 'playing') {
+                btn.innerHTML = '<span>⏹</span> Stop';
+            } else {
+                btn.innerHTML = '<span>🔊</span> Preview';
+            }
+        }
+
+        function previewSelectedPresetVoice() {
+            const voiceId = document.getElementById('ttsVoiceType').value;
+            if (state.playingPreviewId === voiceId || state.loadingPreviewId === voiceId) {
+                stopVoicePreview();
+                return;
+            }
+            previewPresetVoiceById(voiceId);
+        }
+
+        async function previewPresetVoiceById(voiceId) {
+            const allVoices = [...VOICE_CATALOG.male, ...VOICE_CATALOG.female];
+            const vObj = allVoices.find(v => v.id === voiceId);
+            if (!vObj) return;
+
+            // Hentikan preview lain yang sedang berjalan
+            const previewEl = document.getElementById('voicePreviewAudio');
+            previewEl.pause();
+
+            const reqId = ++state.previewRequestId;
+            const previewText = getPreviewTemplateText();
+            const language = document.getElementById('ttsLanguage').value;
+            const emotionObj = EMOTION_CATALOG.find(e => e.id === state.selectedEmotion) || EMOTION_CATALOG[0];
+            const cacheKey = `preset__${voiceId}__${language}__${emotionObj.id}__${previewText}`;
+
+            // Cek cache agar instan jika sudah pernah diputar
+            if (state.previewCache[cacheKey]) {
+                state.loadingPreviewId = null;
+                state.playingPreviewId = voiceId;
+                renderVoiceCards();
+                previewEl.src = state.previewCache[cacheKey];
+                previewEl.play().catch(() => {});
+                return;
+            }
+
+            state.loadingPreviewId = voiceId;
+            state.playingPreviewId = null;
+            renderVoiceCards();
+
+            try {
+                const styleInstruction = `Ucapkan kalimat sapaan singkat ini dalam ${language} dengan karakter suara ${vObj.styleHint}, bawakan ${emotionObj.prompt}, santai dan natural`;
+                const { pcm16, sampleRate } = await synthesizeChunkWithGemini(previewText, voiceId, styleInstruction);
+
+                // Jika pengguna sudah pindah ke suara lain selama proses loading, batalkan pemutaran ini
+                if (reqId !== state.previewRequestId) return;
+
+                const buffer = pcm16ToAudioBuffer(pcm16, sampleRate);
+                const wavBlob = audioBufferToWavBlob(buffer);
+                const url = URL.createObjectURL(wavBlob);
+                state.previewCache[cacheKey] = url;
+
+                state.loadingPreviewId = null;
+                state.playingPreviewId = voiceId;
+                renderVoiceCards();
+
+                previewEl.src = url;
+                await previewEl.play();
+            } catch (err) {
+                if (reqId !== state.previewRequestId) return;
+                console.error("Preview suara gagal:", err);
+                state.loadingPreviewId = null;
+                state.playingPreviewId = null;
+                renderVoiceCards();
+                showToast("Gagal memuat preview suara: " + err.message, "error");
+            }
+        }
+
+        async function previewSelectedClonedVoice() {
+            const clonedId = document.getElementById('ttsClonedSelect').value;
+            const profile = state.clonedProfiles.find(p => p.id === clonedId);
+            if (!profile) {
+                showToast("Pilih atau buat profil suara kloning terlebih dahulu.", "warning");
+                return;
+            }
+
+            if (state.playingPreviewId === profile.id || state.loadingPreviewId === profile.id) {
+                stopVoicePreview();
+                return;
+            }
+
+            const previewEl = document.getElementById('voicePreviewAudio');
+            previewEl.pause();
+            const reqId = ++state.previewRequestId;
+            const previewText = getPreviewTemplateText();
+            const language = document.getElementById('ttsLanguage').value;
+            const emotionObj = EMOTION_CATALOG.find(e => e.id === state.selectedEmotion) || EMOTION_CATALOG[0];
+            const cacheKey = `clone__${profile.id}__${profile.recommendedBaseVoice}__${profile.pitchShiftSemitones}__${profile.speakingRate}__${emotionObj.id}__${previewText}`;
+
+            if (state.previewCache[cacheKey]) {
+                state.loadingPreviewId = null;
+                state.playingPreviewId = profile.id;
+                updateClonePreviewBtnUI('playing');
+                previewEl.src = state.previewCache[cacheKey];
+                previewEl.play().catch(() => {});
+                return;
+            }
+
+            state.loadingPreviewId = profile.id;
+            state.playingPreviewId = null;
+            updateClonePreviewBtnUI('loading');
+
+            try {
+                const styleInstruction = `Ucapkan kalimat sapaan ini dalam ${language}, tiru gaya vokal (${profile.stylePrompt}), bawakan ${emotionObj.prompt}`;
+                const { pcm16, sampleRate } = await synthesizeChunkWithGemini(previewText, profile.recommendedBaseVoice, styleInstruction);
+                if (reqId !== state.previewRequestId) return;
+
+                let outBuffer = pcm16ToAudioBuffer(pcm16, sampleRate);
+                outBuffer = await processAudioWithDSP(outBuffer, {
+                    pitch: profile.pitchShiftSemitones || 0,
+                    speed: profile.speakingRate || 1.0,
+                    bass: profile.bassBoostDb || 0,
+                    treble: profile.trebleBoostDb || 0,
+                    echo: 0,
+                    mod: 'none'
+                });
+                if (reqId !== state.previewRequestId) return;
+
+                const url = URL.createObjectURL(audioBufferToWavBlob(outBuffer));
+                state.previewCache[cacheKey] = url;
+
+                state.loadingPreviewId = null;
+                state.playingPreviewId = profile.id;
+                updateClonePreviewBtnUI('playing');
+                previewEl.src = url;
+                await previewEl.play();
+            } catch (err) {
+                if (reqId !== state.previewRequestId) return;
+                state.loadingPreviewId = null;
+                state.playingPreviewId = null;
+                updateClonePreviewBtnUI(false);
+                showToast("Gagal memuat preview suara kloning: " + err.message, "error");
+            }
+        }
+
+        function renderEmotionGrid() {
+            const grid = document.getElementById('emotionGrid');
+            grid.innerHTML = EMOTION_CATALOG.map(e => {
+                const active = state.selectedEmotion === e.id;
+                return `
+                    <button type="button" onclick="selectEmotion('${e.id}')" class="p-2.5 rounded-xl border text-xs font-medium transition flex flex-col items-center justify-center gap-1 ${
+                        active
+                            ? 'bg-indigo-600/25 border-indigo-400 text-white shadow-md shadow-indigo-500/15'
+                            : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    }">
+                        <span class="text-base">${e.icon}</span>
+                        <span class="truncate max-w-full">${e.label}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectEmotion(emotionId) {
+            state.selectedEmotion = emotionId;
+            renderEmotionGrid();
+        }
+
+        function resetTtsSliders() {
+            document.getElementById('ttsPitchSlider').value = 0;
+            document.getElementById('ttsPitchVal').textContent = '0 st';
+            document.getElementById('ttsSpeedSlider').value = 1;
+            document.getElementById('ttsSpeedVal').textContent = '1.00x';
+        }
+
+        function updateNarrationStats() {
+            const text = document.getElementById('narrationInput').value;
+            const chars = text.length;
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            const estSeconds = Math.ceil(words / 2.3);
+            const chunks = splitTextIntoChunks(text, 750).length || 1;
+
+            document.getElementById('charCount').textContent = chars.toLocaleString('id-ID');
+            document.getElementById('wordCount').textContent = words.toLocaleString('id-ID');
+            document.getElementById('estDuration').textContent = estSeconds >= 60
+                ? `${Math.floor(estSeconds / 60)} mnt ${estSeconds % 60} dtk`
+                : `${estSeconds} dtk`;
+            document.getElementById('chunkInfo').textContent = chunks > 1
+                ? `Auto-Split Pintar (${chunks} bagian akan digabung otomatis)`
+                : 'Siap diproses (1 bagian)';
+        }
+
+        function insertSampleText(type) {
+            const samples = {
+                ceria: "Halo semuanya! Selamat datang kembali di hari yang luar biasa indah ini! Tahukah kamu kalau setiap langkah kecil yang kita ambil hari ini bisa membawa perubahan besar di masa depan? Yuk, tetap semangat, tersenyum lebar, dan jadikan hari ini penuh cerita seru!",
+                puitis: "Di bawah langit senja yang perlahan memeluk cakrawala, angin berbisik lembut membawa rindu yang tak sempat terucap. Setiap dedaunan yang gugur menyimpan kisah tentang waktu, tentang kenangan yang abadi di dalam sunyi.",
+                sedih: "Kadang kita baru benar-benar memahami arti sebuah kehadiran setelah semuanya berubah menjadi kenangan. Di sudut ruang yang hening ini, aku hanya bisa berharap semoga waktu perlahan menyembuhkan luka yang tak terlihat."
+            };
+            document.getElementById('narrationInput').value = samples[type] || '';
+            selectEmotion(type);
+            updateNarrationStats();
+        }
+
+        function clearNarration() {
+            document.getElementById('narrationInput').value = '';
+            updateNarrationStats();
+        }
+
+        // ============================================================
+        // 6. HELPER GEMINI API DENGAN EXPONENTIAL BACKOFF
+        // ============================================================
+        async function fetchGeminiWithRetry(url, payload, maxRetries = 4) {
+            let delay = 1000;
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.ok) {
+                        return await response.json();
+                    }
+
+                    if ((response.status === 429 || response.status >= 500) && attempt < maxRetries) {
+                        await new Promise(r => setTimeout(r, delay));
+                        delay *= 2;
+                        continue;
+                    }
+
+                    const errBody = await response.text();
+                    throw new Error(`Permintaan gagal (${response.status}): ${errBody.slice(0, 150)}`);
+                } catch (err) {
+                    if (attempt < maxRetries) {
+                        await new Promise(r => setTimeout(r, delay));
+                        delay *= 2;
+                        continue;
+                    }
+                    throw err;
+                }
+            }
+        }
+
+        // ============================================================
+        // 7. PEMECAH TEKS TANPA BATAS (SMART CHUNKING) & GENERASI TTS
+        // ============================================================
+        function splitTextIntoChunks(text, maxLen = 750) {
+            const cleaned = text.trim();
+            if (!cleaned) return [];
+            if (cleaned.length <= maxLen) return [cleaned];
+
+            const paragraphs = cleaned.split(/\n+/);
+            const chunks = [];
+            let current = '';
+
+            for (const para of paragraphs) {
+                const sentences = para.match(/[^.!?]+[.!?]*\s*/g) || [para];
+                for (const sentence of sentences) {
+                    if ((current + ' ' + sentence).trim().length <= maxLen) {
+                        current = (current + ' ' + sentence).trim();
+                    } else {
+                        if (current) chunks.push(current);
+                        if (sentence.length > maxLen) {
+                            const words = sentence.split(/\s+/);
+                            let temp = '';
+                            for (const w of words) {
+                                if ((temp + ' ' + w).trim().length <= maxLen) {
+                                    temp = (temp + ' ' + w).trim();
+                                } else {
+                                    if (temp) chunks.push(temp);
+                                    temp = w;
+                                }
+                            }
+                            current = temp;
+                        } else {
+                            current = sentence.trim();
+                        }
+                    }
+                }
+            }
+            if (current) chunks.push(current);
+            return chunks;
+        }
+
+        async function synthesizeChunkWithGemini(textChunk, voiceName, styleInstruction) {
+            const fullPrompt = `${styleInstruction}:\n${textChunk}`;
+            const payload = {
+                contents: [{ parts: [{ text: fullPrompt }] }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName: voiceName }
+                        }
+                    }
+                },
+                model: "gemini-2.5-flash-preview-tts"
+            };
+
+            const result = await fetchGeminiWithRetry(GEMINI_TTS_URL, payload);
+            const part = result?.candidates?.[0]?.content?.parts?.[0];
+            const audioData = part?.inlineData?.data;
+            const mimeType = part?.inlineData?.mimeType || "audio/L16;rate=24000";
+
+            if (!audioData) {
+                throw new Error("Model tidak mengembalikan data audio. Coba periksa teks Anda.");
+            }
+
+            const rateMatch = mimeType.match(/rate=(\d+)/);
+            const sampleRate = rateMatch ? parseInt(rateMatch[1], 10) : 24000;
+            const pcm16 = base64ToInt16Array(audioData);
+            return { pcm16, sampleRate };
+        }
+
+        async function handleGenerateTTS() {
+            const narration = document.getElementById('narrationInput').value.trim();
+            if (!narration) {
+                showToast("Silakan masukkan teks narasi terlebih dahulu.", "warning");
+                return;
+            }
+
+            stopVoicePreview();
+
+            const btn = document.getElementById('btnGenerateTTS');
+            const progressBox = document.getElementById('ttsProgressBox');
+            const progressBar = document.getElementById('ttsProgressBar');
+            const progressText = document.getElementById('ttsProgressText');
+            const progressPct = document.getElementById('ttsProgressPct');
+
+            const language = document.getElementById('ttsLanguage').value;
+            const emotionObj = EMOTION_CATALOG.find(e => e.id === state.selectedEmotion) || EMOTION_CATALOG[0];
+            const customNote = document.getElementById('customVibeNote').value.trim();
+
+            let voiceName = document.getElementById('ttsVoiceType').value;
+            let voiceDisplayName = '';
+            let pitchOffset = parseFloat(document.getElementById('ttsPitchSlider').value) || 0;
+            let speedFactor = parseFloat(document.getElementById('ttsSpeedSlider').value) || 1.0;
+            let bassDb = 0;
+            let trebleDb = 0;
+            let styleInstruction = '';
+
+            if (state.ttsVoiceSource === 'cloned') {
+                const clonedId = document.getElementById('ttsClonedSelect').value;
+                const profile = state.clonedProfiles.find(p => p.id === clonedId);
+                if (!profile) {
+                    showToast("Pilih atau buat profil Suara Kloning terlebih dahulu di tab Kloning Suara.", "warning");
+                    return;
+                }
+                voiceName = profile.recommendedBaseVoice;
+                voiceDisplayName = `Kloning: ${profile.name}`;
+                pitchOffset += (profile.pitchShiftSemitones || 0);
+                speedFactor *= (profile.speakingRate || 1.0);
+                bassDb = profile.bassBoostDb || 0;
+                trebleDb = profile.trebleBoostDb || 0;
+                styleInstruction = `Ucapkan teks berikut dalam ${language}, tiru gaya vokal (${profile.stylePrompt}), bawakan ${emotionObj.prompt}${customNote ? ', ' + customNote : ''}`;
+            } else {
+                const genderVoices = VOICE_CATALOG[state.selectedGender];
+                const vObj = genderVoices.find(v => v.id === voiceName) || genderVoices[0];
+                voiceDisplayName = `${state.selectedGender === 'male' ? 'Pria' : 'Wanita'} • ${vObj.label}`;
+                styleInstruction = `Ucapkan teks berikut dalam ${language} dengan karakter suara ${vObj.styleHint}, bawakan ${emotionObj.prompt}${customNote ? ', ' + customNote : ''}`;
+            }
+
+            const chunks = splitTextIntoChunks(narration, 750);
+
+            try {
+                btn.disabled = true;
+                progressBox.classList.remove('hidden');
+                progressBar.style.width = '5%';
+                progressPct.textContent = '5%';
+                progressText.textContent = `Memulai sintesis suara (${chunks.length} bagian)...`;
+
+                const pcmSegments = [];
+                let nativeSampleRate = 24000;
+
+                for (let i = 0; i < chunks.length; i++) {
+                    progressText.textContent = `Menyintesis bagian ${i + 1} dari ${chunks.length}...`;
+                    const pct = Math.round(((i + 0.5) / chunks.length) * 80);
+                    progressBar.style.width = `${pct}%`;
+                    progressPct.textContent = `${pct}%`;
+
+                    const { pcm16, sampleRate } = await synthesizeChunkWithGemini(chunks[i], voiceName, styleInstruction);
+                    nativeSampleRate = sampleRate;
+                    pcmSegments.push(pcm16);
+                }
+
+                // Gabungkan seluruh bagian PCM dengan jeda 160ms antar bagian
+                progressText.textContent = 'Menggabungkan audio & menerapkan pemrosesan studio...';
+                progressBar.style.width = '88%';
+                progressPct.textContent = '88%';
+
+                const silenceSamples = Math.floor(nativeSampleRate * 0.16);
+                let totalSamples = 0;
+                pcmSegments.forEach((seg, idx) => {
+                    totalSamples += seg.length + (idx < pcmSegments.length - 1 ? silenceSamples : 0);
+                });
+
+                const mergedPcm = new Int16Array(totalSamples);
+                let offset = 0;
+                pcmSegments.forEach((seg, idx) => {
+                    mergedPcm.set(seg, offset);
+                    offset += seg.length;
+                    if (idx < pcmSegments.length - 1) {
+                        offset += silenceSamples;
+                    }
+                });
+
+                let audioBuffer = pcm16ToAudioBuffer(mergedPcm, nativeSampleRate);
+
+                if (pitchOffset !== 0 || Math.abs(speedFactor - 1.0) > 0.01 || bassDb !== 0 || trebleDb !== 0) {
+                    audioBuffer = await processAudioWithDSP(audioBuffer, {
+                        pitch: pitchOffset,
+                        speed: speedFactor,
+                        bass: bassDb,
+                        treble: trebleDb,
+                        echo: 0,
+                        mod: 'none'
+                    });
+                } else {
+                    audioBuffer = await resampleAudioBuffer(audioBuffer, 44100);
+                }
+
+                progressText.textContent = 'Mengompresi ke format MP3...';
+                progressBar.style.width = '95%';
+                progressPct.textContent = '95%';
+
+                await setStudioOutput(
+                    audioBuffer,
+                    `TTS: ${voiceDisplayName}`,
+                    `${language} • Emosi: ${emotionObj.label} • ${narration.length} karakter`,
+                    `voxstudio-tts-${Date.now()}.mp3`
+                );
+
+                progressBar.style.width = '100%';
+                progressPct.textContent = '100%';
+                showToast("Suara berhasil dibuat! Klik tombol 'Unduh MP3' untuk menyimpan ke perangkat.", "success");
+
+            } catch (err) {
+                console.error(err);
+                showToast("Gagal membuat suara: " + err.message, "error");
+            } finally {
+                btn.disabled = false;
+                setTimeout(() => progressBox.classList.add('hidden'), 1200);
+            }
+        }
+
+        // ============================================================
+        // 8. VOICE CHANGER (DSP ENGINE + SPEECH-TO-SPEECH CLONE)
+        // ============================================================
+        function setVcMode(mode) {
+            state.vcMode = mode;
+            const fxBtn = document.getElementById('vcModeFxBtn');
+            const cloneBtn = document.getElementById('vcModeCloneBtn');
+            const fxPanel = document.getElementById('vcPanelFx');
+            const clonePanel = document.getElementById('vcPanelClone');
+
+            if (mode === 'fx') {
+                fxBtn.className = 'px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 text-white transition';
+                cloneBtn.className = 'px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-white transition';
+                fxPanel.classList.remove('hidden');
+                clonePanel.classList.add('hidden');
+            } else {
+                cloneBtn.className = 'px-3 py-1.5 rounded-md text-xs font-semibold bg-cyan-600 text-white transition';
+                fxBtn.className = 'px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-white transition';
+                clonePanel.classList.remove('hidden');
+                fxPanel.classList.add('hidden');
+            }
+        }
+
+        function renderVcPresets() {
+            const grid = document.getElementById('vcPresetGrid');
+            grid.innerHTML = VC_PRESETS.map(p => {
+                const active = state.selectedVcPreset === p.id;
+                return `
+                    <button type="button" onclick="selectVcPreset('${p.id}')" class="p-2.5 rounded-xl border text-xs font-medium transition flex flex-col items-center gap-1 ${
+                        active
+                            ? 'bg-purple-600/25 border-purple-400 text-white shadow-md'
+                            : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:border-slate-600 hover:text-slate-200'
+                    }">
+                        <span class="text-lg">${p.icon}</span>
+                        <span>${p.label}</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectVcPreset(presetId) {
+            const p = VC_PRESETS.find(item => item.id === presetId);
+            if (!p) return;
+            state.selectedVcPreset = presetId;
+            document.getElementById('vcPitch').value = p.pitch;
+            document.getElementById('vcSpeed').value = p.speed;
+            document.getElementById('vcBass').value = p.bass;
+            document.getElementById('vcTreble').value = p.treble;
+            document.getElementById('vcEcho').value = p.echo;
+            document.getElementById('vcModType').value = p.mod;
+            updateVcLabels();
+            renderVcPresets();
+        }
+
+        function updateVcLabels() {
+            const pitch = parseFloat(document.getElementById('vcPitch').value);
+            const speed = parseFloat(document.getElementById('vcSpeed').value);
+            const bass = parseFloat(document.getElementById('vcBass').value);
+            const treble = parseFloat(document.getElementById('vcTreble').value);
+            const echo = parseInt(document.getElementById('vcEcho').value, 10);
+            const mod = document.getElementById('vcModType').value;
+
+            document.getElementById('vcPitchVal').textContent = (pitch > 0 ? '+' : '') + pitch + ' st';
+            document.getElementById('vcSpeedVal').textContent = speed.toFixed(2) + 'x';
+            document.getElementById('vcBassVal').textContent = (bass > 0 ? '+' : '') + bass + ' dB';
+            document.getElementById('vcTrebleVal').textContent = (treble > 0 ? '+' : '') + treble + ' dB';
+            document.getElementById('vcEchoVal').textContent = echo + '%';
+            document.getElementById('vcModVal').textContent = mod === 'none' ? 'Mati' : (mod === 'robot' ? 'Robot' : 'Radio');
+        }
+
+        async function applyVoiceChangerFX() {
+            if (!state.changerSource?.audioBuffer) {
+                showToast("Rekam atau unggah audio sumber terlebih dahulu.", "warning");
+                return;
+            }
+
+            const btn = document.getElementById('btnApplyVoiceFx');
+            const originalText = btn.innerHTML;
+            try {
+                btn.disabled = true;
+                btn.innerHTML = '<span>⏳</span> Memproses efek pengubah suara...';
+
+                const params = {
+                    pitch: parseFloat(document.getElementById('vcPitch').value),
+                    speed: parseFloat(document.getElementById('vcSpeed').value),
+                    bass: parseFloat(document.getElementById('vcBass').value),
+                    treble: parseFloat(document.getElementById('vcTreble').value),
+                    echo: parseInt(document.getElementById('vcEcho').value, 10),
+                    mod: document.getElementById('vcModType').value
+                };
+
+                const processedBuffer = await processAudioWithDSP(state.changerSource.audioBuffer, params);
+                const presetObj = VC_PRESETS.find(p => p.id === state.selectedVcPreset);
+
+                await setStudioOutput(
+                    processedBuffer,
+                    `Voice Changer: ${presetObj ? presetObj.label : 'Kustom'}`,
+                    `Sumber: ${state.changerSource.name} • Pitch ${params.pitch > 0 ? '+' : ''}${params.pitch}st • Tempo ${params.speed}x`,
+                    `voxstudio-vc-${Date.now()}.mp3`
+                );
+
+                showToast("Efek pengubah suara berhasil diterapkan & siap diunduh sebagai MP3!", "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Gagal memproses efek suara: " + err.message, "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        async function handleConvertSourceToClonedVoice() {
+            if (!state.changerSource || (!state.changerSource.audioBuffer && !state.changerSource.rawBlob)) {
+                showToast("Rekam atau unggah audio sumber terlebih dahulu.", "warning");
+                return;
+            }
+            const targetId = document.getElementById('vcCloneTargetSelect').value;
+            const profile = state.clonedProfiles.find(p => p.id === targetId);
+            if (!profile) {
+                showToast("Pilih profil suara referensi yang sudah dikloning.", "warning");
+                return;
+            }
+
+            const btn = document.getElementById('btnConvertToClone');
+            const originalText = btn.innerHTML;
+
+            try {
+                btn.disabled = true;
+                btn.innerHTML = '<span>⏳</span> Langkah 1/2: AI Mentranskripsi Audio Sumber...';
+
+                let audioBase64 = '';
+                let audioMime = 'audio/wav';
+
+                if (state.changerSource.audioBuffer) {
+                    audioBase64 = await audioBufferToDownsampledWavBase64(state.changerSource.audioBuffer, 16000, 90);
+                    audioMime = 'audio/wav';
+                } else {
+                    audioBase64 = await blobToBase64(state.changerSource.rawBlob);
+                    audioMime = state.changerSource.mimeType || 'audio/mpeg';
+                }
+
+                const transcribePayload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            {
+                                text: "Dengarkan audio ini dengan teliti. Transkripsikan seluruh ucapan secara akurat apa adanya (pertahankan bahasa aslinya, tanda baca, dan jeda natural). Identifikasi juga bahasa dan emosi pembicara. Kembalikan dalam format JSON."
+                            },
+                            {
+                                inlineData: {
+                                    mimeType: audioMime,
+                                    data: audioBase64
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: {
+                            type: "OBJECT",
+                            properties: {
+                                transcript: { type: "STRING" },
+                                detectedLanguage: { type: "STRING" },
+                                detectedEmotion: { type: "STRING" }
+                            },
+                            required: ["transcript", "detectedLanguage", "detectedEmotion"]
+                        }
+                    }
+                };
+
+                const transcribeRes = await fetchGeminiWithRetry(GEMINI_TEXT_URL, transcribePayload);
+                const rawJson = transcribeRes?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!rawJson) throw new Error("Gagal membaca ucapan dari audio sumber.");
+
+                const parsed = JSON.parse(rawJson);
+                if (!parsed.transcript || !parsed.transcript.trim()) {
+                    throw new Error("Tidak ada ucapan yang terdeteksi dalam audio sumber.");
+                }
+
+                btn.innerHTML = '<span>⏳</span> Langkah 2/2: Menyintesis dengan Suara Referensi Kloning...';
+
+                const chosenEmotion = document.getElementById('vcCloneEmotion').value;
+                const emotionDirective = chosenEmotion === 'auto'
+                    ? `ikuti emosi asli (${parsed.detectedEmotion})`
+                    : `dengan nuansa ${chosenEmotion}`;
+
+                const styleInstruction = `Ucapkan kembali transkrip ini dalam ${parsed.detectedLanguage}, tiru persis karakter suara referensi (${profile.stylePrompt}), ${emotionDirective}`;
+                const chunks = splitTextIntoChunks(parsed.transcript, 750);
+                const pcmSegments = [];
+                let nativeRate = 24000;
+
+                for (const chunk of chunks) {
+                    const { pcm16, sampleRate } = await synthesizeChunkWithGemini(chunk, profile.recommendedBaseVoice, styleInstruction);
+                    nativeRate = sampleRate;
+                    pcmSegments.push(pcm16);
+                }
+
+                const totalLen = pcmSegments.reduce((acc, s) => acc + s.length, 0);
+                const mergedPcm = new Int16Array(totalLen);
+                let off = 0;
+                pcmSegments.forEach(s => { mergedPcm.set(s, off); off += s.length; });
+
+                let outBuffer = pcm16ToAudioBuffer(mergedPcm, nativeRate);
+                outBuffer = await processAudioWithDSP(outBuffer, {
+                    pitch: profile.pitchShiftSemitones || 0,
+                    speed: profile.speakingRate || 1.0,
+                    bass: profile.bassBoostDb || 0,
+                    treble: profile.trebleBoostDb || 0,
+                    echo: 0,
+                    mod: 'none'
+                });
+
+                await setStudioOutput(
+                    outBuffer,
+                    `Konversi ke Kloning: ${profile.name}`,
+                    `Transkrip: "${parsed.transcript.slice(0, 70)}${parsed.transcript.length > 70 ? '...' : ''}"`,
+                    `voxstudio-cloned-${Date.now()}.mp3`
+                );
+
+                showToast(`Berhasil mengubah suara sumber menjadi suara kloning "${profile.name}"!`, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Gagal mengonversi ke suara kloning: " + err.message, "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // ============================================================
+        // 9. KLONING SUARA REFERENSI (HYBRID: DSP AKUSTIK + AI GEMINI)
+        // ============================================================
+        function findSpeechStartTime(audioBuffer) {
+            const data = audioBuffer.getChannelData(0);
+            const sr = audioBuffer.sampleRate;
+            const step = Math.max(1, Math.floor(sr * 0.05));
+            for (let i = 0; i < data.length; i += step) {
+                if (Math.abs(data[i]) > 0.025) {
+                    return Math.max(0, (i / sr) - 0.15);
+                }
+            }
+            return 0;
+        }
+
+        async function extractLocalAcousticProfile(audioBuffer) {
+            const targetRate = 16000;
+            const speechOffset = findSpeechStartTime(audioBuffer);
+            const dur = Math.min(12, Math.max(0.5, audioBuffer.duration - speechOffset));
+            const frameCount = Math.max(1024, Math.ceil(dur * targetRate));
+
+            const offlineCtx = new OfflineAudioContext(1, frameCount, targetRate);
+            const src = offlineCtx.createBufferSource();
+            src.buffer = audioBuffer;
+            src.connect(offlineCtx.destination);
+            src.start(0, speechOffset, dur);
+            const rendered = await offlineCtx.startRendering();
+            const samples = rendered.getChannelData(0);
+
+            const frameSize = 512;
+            const hop = 256;
+            const minLag = Math.floor(targetRate / 340);
+            const maxLag = Math.floor(targetRate / 75);
+
+            const f0Candidates = [];
+            let zcrSum = 0;
+            let lowEnergySum = 0;
+            let highEnergySum = 0;
+            let voicedFrames = 0;
+            let syllableTransitions = 0;
+            let prevVoiced = false;
+
+            for (let start = 0; start + frameSize < samples.length; start += hop) {
+                let energy = 0;
+                let zcr = 0;
+                let lowE = 0;
+                let highE = 0;
+
+                for (let i = 0; i < frameSize; i++) {
+                    const s = samples[start + i];
+                    energy += s * s;
+                    if (i > 0) {
+                        const prev = samples[start + i - 1];
+                        if ((s >= 0 && prev < 0) || (s < 0 && prev >= 0)) zcr++;
+                        const diff = s - prev;
+                        const avg = s + prev;
+                        highE += diff * diff;
+                        lowE += avg * avg;
+                    }
+                }
+
+                const rms = Math.sqrt(energy / frameSize);
+                const isVoiced = rms > 0.015;
+                if (isVoiced && !prevVoiced) syllableTransitions++;
+                prevVoiced = isVoiced;
+
+                if (!isVoiced) continue;
+
+                voicedFrames++;
+                zcrSum += zcr / frameSize;
+                lowEnergySum += lowE;
+                highEnergySum += highE;
+
+                let bestCorr = 0;
+                let bestLag = -1;
+                for (let lag = minLag; lag <= maxLag; lag++) {
+                    let sum = 0;
+                    let normA = 0;
+                    let normB = 0;
+                    for (let i = 0; i < frameSize - lag; i += 2) {
+                        const a = samples[start + i];
+                        const b = samples[start + i + lag];
+                        sum += a * b;
+                        normA += a * a;
+                        normB += b * b;
+                    }
+                    const denom = Math.sqrt(normA * normB) + 1e-8;
+                    const corr = sum / denom;
+                    if (corr > bestCorr) {
+                        bestCorr = corr;
+                        bestLag = lag;
+                    }
+                }
+
+                if (bestCorr > 0.42 && bestLag > 0) {
+                    f0Candidates.push(targetRate / bestLag);
+                }
+            }
+
+            f0Candidates.sort((a, b) => a - b);
+            const medianF0 = f0Candidates.length > 0
+                ? f0Candidates[Math.floor(f0Candidates.length / 2)]
+                : 145;
+
+            const avgZcr = voicedFrames > 0 ? zcrSum / voicedFrames : 0.08;
+            const brightnessRatio = (highEnergySum + 1e-6) / (lowEnergySum + 1e-6);
+            const isFemale = medianF0 >= 168;
+            const gender = isFemale ? 'Wanita' : 'Pria';
+
+            let recommendedBaseVoice = 'Charon';
+            let baseRefHz = 115;
+            let timbreDesc = 'hangat dan jelas';
+
+            if (!isFemale) {
+                if (medianF0 < 106) {
+                    recommendedBaseVoice = 'Algenib';
+                    baseRefHz = 98;
+                    timbreDesc = 'berat, dalam, dan berkarakter maskulin';
+                } else if (medianF0 < 126) {
+                    recommendedBaseVoice = brightnessRatio < 0.18 ? 'Gacrux' : 'Charon';
+                    baseRefHz = 116;
+                    timbreDesc = brightnessRatio < 0.18 ? 'dewasa, hangat, dan tenang' : 'berwibawa, jernih, dan mantap';
+                } else if (medianF0 < 145) {
+                    recommendedBaseVoice = avgZcr > 0.09 ? 'Orus' : 'Gacrux';
+                    baseRefHz = 132;
+                    timbreDesc = avgZcr > 0.09 ? 'tegas, tajam, dan profesional' : 'hangat, lembut, dan natural';
+                } else {
+                    recommendedBaseVoice = brightnessRatio > 0.22 ? 'Fenrir' : 'Puck';
+                    baseRefHz = 152;
+                    timbreDesc = 'muda, ramah, dan energik';
+                }
+            } else {
+                if (medianF0 < 194) {
+                    recommendedBaseVoice = avgZcr > 0.11 ? 'Kore' : 'Sulafat';
+                    baseRefHz = 184;
+                    timbreDesc = avgZcr > 0.11 ? 'tegas, jernih, dan profesional' : 'hangat, lembut, dan menenangkan';
+                } else if (medianF0 < 224) {
+                    recommendedBaseVoice = brightnessRatio < 0.2 ? 'Vindemiatrix' : 'Aoede';
+                    baseRefHz = 210;
+                    timbreDesc = brightnessRatio < 0.2 ? 'halus, syahdu, dan ekspresif' : 'santai, modern, dan natural';
+                } else {
+                    recommendedBaseVoice = brightnessRatio > 0.28 ? 'Zephyr' : 'Leda';
+                    baseRefHz = 238;
+                    timbreDesc = 'cerah, muda, dan lincah';
+                }
+            }
+
+            const rawSemitones = 12 * Math.log2(medianF0 / baseRefHz);
+            const pitchShiftSemitones = Number(Math.max(-3.5, Math.min(3.5, rawSemitones)).toFixed(1));
+
+            const voicedDur = Math.max(0.5, (voicedFrames * hop) / targetRate);
+            const burstsPerSec = syllableTransitions / voicedDur;
+            const estRate = burstsPerSec > 4.2 ? 1.08 : (burstsPerSec < 2.2 ? 0.94 : 1.0);
+
+            const bassBoostDb = brightnessRatio < 0.14 ? 3 : (brightnessRatio > 0.32 ? -2 : 1);
+            const trebleBoostDb = brightnessRatio > 0.28 ? 3 : (brightnessRatio < 0.12 ? -1 : 1);
+
+            return {
+                gender,
+                recommendedBaseVoice,
+                pitchShiftSemitones,
+                speakingRate: Number(estRate.toFixed(2)),
+                bassBoostDb,
+                trebleBoostDb,
+                detectedF0Hz: Math.round(medianF0),
+                stylePrompt: `suara ${gender.toLowerCase()} dengan karakter ${timbreDesc}, artikulasi alami, dan ritme stabil`,
+                analysisSummary: `Terdeteksi vokal ${gender} (nada dasar ~${Math.round(medianF0)} Hz) berkarakter ${timbreDesc}. Dipetakan ke basis ${recommendedBaseVoice} dengan koreksi nada ${pitchShiftSemitones >= 0 ? '+' : ''}${pitchShiftSemitones} st.`
+            };
+        }
+
+        function setCloneStatus(visible, text = '') {
+            const box = document.getElementById('cloneAnalysisStatus');
+            const label = document.getElementById('cloneAnalysisStatusText');
+            if (!box || !label) return;
+            if (visible) {
+                box.classList.remove('hidden');
+                label.textContent = text;
+            } else {
+                box.classList.add('hidden');
+            }
+        }
+
+        async function handleAnalyzeReferenceVoice() {
+            if (!state.cloneSource || (!state.cloneSource.audioBuffer && !state.cloneSource.rawBlob)) {
+                showToast("Silakan impor file audio atau rekam sampel suara referensi terlebih dahulu.", "warning");
+                return;
+            }
+
+            const btn = document.getElementById('btnAnalyzeClone');
+            const originalText = btn.innerHTML;
+            const customName = document.getElementById('cloneProfileName').value.trim();
+
+            try {
+                btn.disabled = true;
+                btn.innerHTML = '<span>🔬</span> Menganalisis Suara Referensi...';
+                setCloneStatus(true, 'Langkah 1/2: Mengukur frekuensi vokal (F0), ketebalan suara & ritme...');
+
+                let localProfile = null;
+                if (state.cloneSource.audioBuffer) {
+                    localProfile = await extractLocalAcousticProfile(state.cloneSource.audioBuffer);
+                }
+
+                setCloneStatus(true, 'Langkah 2/2: AI sedang memprofilkan karakter & gaya bicara referensi...');
+                let aiAnalysis = null;
+
+                try {
+                    let audioBase64 = '';
+                    let audioMime = 'audio/wav';
+
+                    if (state.cloneSource.audioBuffer) {
+                        audioBase64 = await audioBufferToDownsampledWavBase64(state.cloneSource.audioBuffer, 16000, 12);
+                        audioMime = 'audio/wav';
+                    } else if (state.cloneSource.rawBlob) {
+                        if (state.cloneSource.rawBlob.size > 4 * 1024 * 1024) {
+                            throw new Error("Ukuran file melebihi 4MB untuk mode raw.");
+                        }
+                        audioBase64 = await blobToBase64(state.cloneSource.rawBlob);
+                        audioMime = state.cloneSource.mimeType || 'audio/mpeg';
+                    }
+
+                    const availableVoices = [
+                        ...VOICE_CATALOG.male.map(v => `${v.id} (Pria: ${v.label})`),
+                        ...VOICE_CATALOG.female.map(v => `${v.id} (Wanita: ${v.label})`)
+                    ].join(', ');
+
+                    const acousticHint = localProfile
+                        ? `Pengukuran akustik awal: nada dasar F0 ~${localProfile.detectedF0Hz} Hz (${localProfile.gender}), saran basis ${localProfile.recommendedBaseVoice}.`
+                        : '';
+
+                    const analyzePayload = {
+                        contents: [{
+                            role: "user",
+                            parts: [
+                                {
+                                    text: `Analisis sampel suara referensi ini untuk membuat profil kloning suara. ${acousticHint}
+Daftar suara dasar: ${availableVoices}.
+Kembalikan JSON dengan:
+- suggestedName: nama profil singkat
+- gender: "Pria" atau "Wanita"
+- recommendedBaseVoice: SATU ID persis dari daftar di atas
+- pitchShiftSemitones: angka antara -3.5 sampai 3.5
+- speakingRate: angka antara 0.85 sampai 1.2
+- bassBoostDb: angka antara -4 sampai 6
+- trebleBoostDb: angka antara -4 sampai 6
+- stylePrompt: deskripsi singkat Bahasa Indonesia tentang timbre, aksen, intonasi, dan gaya bicara sampel ini
+- analysisSummary: ringkasan 1-2 kalimat ramah Bahasa Indonesia tentang karakter suara referensi.`
+                                },
+                                {
+                                    inlineData: {
+                                        mimeType: audioMime,
+                                        data: audioBase64
+                                    }
+                                }
+                            ]
+                        }],
+                        generationConfig: {
+                            responseMimeType: "application/json",
+                            responseSchema: {
+                                type: "OBJECT",
+                                properties: {
+                                    suggestedName: { type: "STRING" },
+                                    gender: { type: "STRING" },
+                                    recommendedBaseVoice: { type: "STRING" },
+                                    pitchShiftSemitones: { type: "NUMBER" },
+                                    speakingRate: { type: "NUMBER" },
+                                    bassBoostDb: { type: "NUMBER" },
+                                    trebleBoostDb: { type: "NUMBER" },
+                                    stylePrompt: { type: "STRING" },
+                                    analysisSummary: { type: "STRING" }
+                                },
+                                required: [
+                                    "suggestedName", "gender", "recommendedBaseVoice",
+                                    "pitchShiftSemitones", "speakingRate", "bassBoostDb",
+                                    "trebleBoostDb", "stylePrompt", "analysisSummary"
+                                ]
+                            }
+                        }
+                    };
+
+                    const res = await fetchGeminiWithRetry(GEMINI_TEXT_URL, analyzePayload, 2);
+                    const jsonText = res?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (jsonText) {
+                        aiAnalysis = JSON.parse(jsonText);
+                    }
+                } catch (aiErr) {
+                    console.warn("Analisis AI gagal, memakai profil akustik lokal:", aiErr);
+                    if (!localProfile) {
+                        throw new Error("File audio tidak dapat didekode browser maupun dianalisis AI. Coba file MP3 atau WAV standar.");
+                    }
+                }
+
+                const merged = aiAnalysis || localProfile;
+                const allValidIds = [...VOICE_CATALOG.male, ...VOICE_CATALOG.female].map(v => v.id);
+                const validBaseVoice = allValidIds.includes(merged.recommendedBaseVoice)
+                    ? merged.recommendedBaseVoice
+                    : (localProfile?.recommendedBaseVoice || (merged.gender === 'Wanita' ? 'Sulafat' : 'Charon'));
+
+                const defaultNameFromFile = state.cloneSource.name
+                    ? state.cloneSource.name.replace(/\.[^/.]+$/, '').slice(0, 28)
+                    : `Suara Kloning #${state.clonedProfiles.length + 1}`;
+
+                const newProfile = {
+                    id: 'clone_' + Date.now(),
+                    name: customName || aiAnalysis?.suggestedName || defaultNameFromFile,
+                    gender: merged.gender === 'Wanita' ? 'Wanita' : 'Pria',
+                    recommendedBaseVoice: validBaseVoice,
+                    pitchShiftSemitones: Math.max(-4, Math.min(4, Number(merged.pitchShiftSemitones) || 0)),
+                    speakingRate: Math.max(0.85, Math.min(1.25, Number(merged.speakingRate) || 1.0)),
+                    bassBoostDb: Math.max(-6, Math.min(6, Number(merged.bassBoostDb) || 0)),
+                    trebleBoostDb: Math.max(-6, Math.min(6, Number(merged.trebleBoostDb) || 0)),
+                    detectedF0Hz: localProfile?.detectedF0Hz || null,
+                    analysisMode: aiAnalysis ? 'AI + Akustik' : 'Akustik DSP',
+                    stylePrompt: merged.stylePrompt || localProfile?.stylePrompt || 'suara natural dan jelas',
+                    analysisSummary: merged.analysisSummary || localProfile?.analysisSummary || 'Profil suara referensi berhasil dikloning.',
+                    createdAt: new Date().toLocaleDateString('id-ID')
+                };
+
+                state.clonedProfiles.unshift(newProfile);
+                saveClonedProfiles();
+                renderClonedProfilesUI();
+
+                document.getElementById('cloneProfileName').value = '';
+                showToast(`Berhasil! Suara referensi "${newProfile.name}" siap dipakai & dites.`, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Gagal mengkloning suara referensi: " + err.message, "error");
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+                setCloneStatus(false);
+            }
+        }
+
+        async function testClonedProfile(id) {
+            const profile = state.clonedProfiles.find(p => p.id === id);
+            if (!profile) return;
+
+            const btn = document.getElementById('btnTestClone_' + id);
+            const origText = btn ? btn.innerHTML : '';
+            try {
+                if (btn) {
+                    btn.disabled = true;
+                    btn.innerHTML = '⏳ Menyiapkan...';
+                }
+                showToast(`Membuat sampel tes suara kloning "${profile.name}"...`, "info");
+
+                const testSentence = getPreviewTemplateText();
+                const styleInstruction = `Ucapkan teks berikut dalam Bahasa Indonesia dengan meniru karakter suara referensi (${profile.stylePrompt}), terdengar alami, santai, dan jernih`;
+
+                const { pcm16, sampleRate } = await synthesizeChunkWithGemini(testSentence, profile.recommendedBaseVoice, styleInstruction);
+                let outBuffer = pcm16ToAudioBuffer(pcm16, sampleRate);
+                outBuffer = await processAudioWithDSP(outBuffer, {
+                    pitch: profile.pitchShiftSemitones || 0,
+                    speed: profile.speakingRate || 1.0,
+                    bass: profile.bassBoostDb || 0,
+                    treble: profile.trebleBoostDb || 0,
+                    echo: 0,
+                    mod: 'none'
+                });
+
+                await setStudioOutput(
+                    outBuffer,
+                    `Tes Kloning: ${profile.name}`,
+                    `Basis: ${profile.recommendedBaseVoice} • Pitch ${profile.pitchShiftSemitones >= 0 ? '+' : ''}${profile.pitchShiftSemitones}st • Tempo ${profile.speakingRate}x`,
+                    `voxstudio-test-clone-${Date.now()}.mp3`
+                );
+
+                showToast(`Sampel suara kloning "${profile.name}" siap diputar di bawah!`, "success");
+            } catch (err) {
+                console.error(err);
+                showToast("Gagal membuat tes suara kloning: " + err.message, "error");
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origText;
+                }
+            }
+        }
+
+        function toggleTuneCloneProfile(id) {
+            const el = document.getElementById('tuneCloneBox_' + id);
+            if (el) el.classList.toggle('hidden');
+        }
+
+        function updateClonedProfileParam(id, key, value) {
+            const profile = state.clonedProfiles.find(p => p.id === id);
+            if (!profile) return;
+            if (key === 'recommendedBaseVoice') {
+                profile[key] = value;
+            } else {
+                profile[key] = parseFloat(value);
+            }
+            saveClonedProfiles();
+
+            const valEl = document.getElementById(`tuneVal_${key}_${id}`);
+            if (valEl) {
+                if (key === 'pitchShiftSemitones') valEl.textContent = (profile[key] >= 0 ? '+' : '') + profile[key].toFixed(1) + ' st';
+                if (key === 'speakingRate') valEl.textContent = profile[key].toFixed(2) + 'x';
+                if (key === 'bassBoostDb' || key === 'trebleBoostDb') valEl.textContent = (profile[key] >= 0 ? '+' : '') + profile[key] + ' dB';
+            }
+        }
+
+        function loadClonedProfiles() {
+            try {
+                const raw = localStorage.getItem('voxstudio_cloned_profiles_v1');
+                if (raw) state.clonedProfiles = JSON.parse(raw);
+            } catch (e) {
+                state.clonedProfiles = [];
+            }
+        }
+
+        function saveClonedProfiles() {
+            try {
+                localStorage.setItem('voxstudio_cloned_profiles_v1', JSON.stringify(state.clonedProfiles));
+            } catch (e) {
+                // Abaikan jika storage penuh
+            }
+        }
+
+        function deleteClonedProfile(id) {
+            state.clonedProfiles = state.clonedProfiles.filter(p => p.id !== id);
+            saveClonedProfiles();
+            renderClonedProfilesUI();
+            showToast("Profil suara kloning dihapus.", "info");
+        }
+
+        function useClonedInTTS(id) {
+            setTtsVoiceSource('cloned');
+            document.getElementById('ttsClonedSelect').value = id;
+            switchTab('tts');
+            showToast("Suara kloning dipilih! Tulis narasi Anda lalu klik Buat Audio Suara.", "info");
+        }
+
+        function useClonedInChanger(id) {
+            setVcMode('clone');
+            document.getElementById('vcCloneTargetSelect').value = id;
+            switchTab('changer');
+            showToast("Target kloning dipilih di Voice Changer!", "info");
+        }
+
+        function renderClonedProfilesUI() {
+            const listEl = document.getElementById('clonedProfilesList');
+            const ttsSelect = document.getElementById('ttsClonedSelect');
+            const vcSelect = document.getElementById('vcCloneTargetSelect');
+            const badge = document.getElementById('cloneCountBadge');
+            const ttsHint = document.getElementById('ttsClonedEmptyHint');
+            const vcHint = document.getElementById('vcCloneEmptyHint');
+
+            const count = state.clonedProfiles.length;
+            if (count > 0) {
+                badge.textContent = count;
+                badge.classList.remove('hidden');
+                ttsHint.classList.add('hidden');
+                vcHint.classList.add('hidden');
+
+                const optionsHtml = state.clonedProfiles.map(p =>
+                    `<option value="${p.id}">🧬 ${escapeHtml(p.name)} (${escapeHtml(p.gender)} • Basis: ${escapeHtml(p.recommendedBaseVoice)})</option>`
+                ).join('');
+                ttsSelect.innerHTML = optionsHtml;
+                vcSelect.innerHTML = optionsHtml;
+
+                listEl.innerHTML = state.clonedProfiles.map(p => {
+                    const allVoicesOpts = [...VOICE_CATALOG.male, ...VOICE_CATALOG.female]
+                        .map(v => `<option value="${v.id}" ${v.id === p.recommendedBaseVoice ? 'selected' : ''}>${v.id} — ${v.label}</option>`)
+                        .join('');
+                    return `
+                        <div class="p-4 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-cyan-500/40 transition space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div>
+                                    <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                                        <span>🧬</span> ${escapeHtml(p.name)}
+                                    </h3>
+                                    <div class="flex flex-wrap gap-1.5 mt-1.5">
+                                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-indigo-500/20 text-indigo-300">${escapeHtml(p.gender)}</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-cyan-500/20 text-cyan-300">Basis: ${escapeHtml(p.recommendedBaseVoice)}</span>
+                                        ${p.detectedF0Hz ? `<span class="px-2 py-0.5 text-[10px] font-mono rounded-full bg-emerald-500/15 text-emerald-300">F0: ${p.detectedF0Hz}Hz</span>` : ''}
+                                        <span class="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300">Pitch: ${p.pitchShiftSemitones >= 0 ? '+' : ''}${Number(p.pitchShiftSemitones).toFixed(1)}st</span>
+                                        <span class="px-2 py-0.5 text-[10px] font-mono rounded-full bg-slate-800 text-slate-300">Tempo: ${Number(p.speakingRate).toFixed(2)}x</span>
+                                    </div>
+                                </div>
+                                <button type="button" onclick="deleteClonedProfile('${p.id}')" class="text-xs text-slate-500 hover:text-rose-400 p-1 transition" title="Hapus profil">✕</button>
+                            </div>
+                            <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(p.analysisSummary)}</p>
+
+                            <!-- Panel Penyesuaian Halus (Opsional) -->
+                            <div id="tuneCloneBox_${p.id}" class="hidden p-3 rounded-lg bg-slate-950/80 border border-slate-800 space-y-2.5">
+                                <div>
+                                    <label class="block text-[11px] text-slate-400 mb-1">Karakter Basis Vokal</label>
+                                    <select onchange="updateClonedProfileParam('${p.id}', 'recommendedBaseVoice', this.value)" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none">
+                                        ${allVoicesOpts}
+                                    </select>
+                                </div>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <div class="flex justify-between text-[11px] mb-1">
+                                            <span class="text-slate-400">Pitch</span>
+                                            <span id="tuneVal_pitchShiftSemitones_${p.id}" class="font-mono text-indigo-300">${p.pitchShiftSemitones >= 0 ? '+' : ''}${Number(p.pitchShiftSemitones).toFixed(1)} st</span>
+                                        </div>
+                                        <input type="range" min="-6" max="6" step="0.5" value="${p.pitchShiftSemitones}" oninput="updateClonedProfileParam('${p.id}', 'pitchShiftSemitones', this.value)" class="w-full">
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-[11px] mb-1">
+                                            <span class="text-slate-400">Tempo</span>
+                                            <span id="tuneVal_speakingRate_${p.id}" class="font-mono text-cyan-300">${Number(p.speakingRate).toFixed(2)}x</span>
+                                        </div>
+                                        <input type="range" min="0.8" max="1.3" step="0.02" value="${p.speakingRate}" oninput="updateClonedProfileParam('${p.id}', 'speakingRate', this.value)" class="w-full">
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-[11px] mb-1">
+                                            <span class="text-slate-400">Bass</span>
+                                            <span id="tuneVal_bassBoostDb_${p.id}" class="font-mono text-emerald-300">${p.bassBoostDb >= 0 ? '+' : ''}${p.bassBoostDb} dB</span>
+                                        </div>
+                                        <input type="range" min="-8" max="8" step="1" value="${p.bassBoostDb}" oninput="updateClonedProfileParam('${p.id}', 'bassBoostDb', this.value)" class="w-full">
+                                    </div>
+                                    <div>
+                                        <div class="flex justify-between text-[11px] mb-1">
+                                            <span class="text-slate-400">Treble</span>
+                                            <span id="tuneVal_trebleBoostDb_${p.id}" class="font-mono text-amber-300">${p.trebleBoostDb >= 0 ? '+' : ''}${p.trebleBoostDb} dB</span>
+                                        </div>
+                                        <input type="range" min="-8" max="8" step="1" value="${p.trebleBoostDb}" oninput="updateClonedProfileParam('${p.id}', 'trebleBoostDb', this.value)" class="w-full">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+                                <button type="button" id="btnTestClone_${p.id}" onclick="testClonedProfile('${p.id}')" class="py-2 px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">
+                                    🔊 Tes Suara
+                                </button>
+                                <button type="button" onclick="toggleTuneCloneProfile('${p.id}')" class="py-2 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">
+                                    ⚙️ Sesuaikan
+                                </button>
+                                <button type="button" onclick="useClonedInTTS('${p.id}')" class="py-2 px-2.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 text-xs font-semibold transition">
+                                    🎙️ Pakai TTS
+                                </button>
+                                <button type="button" onclick="useClonedInChanger('${p.id}')" class="py-2 px-2.5 rounded-lg bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition">
+                                    🎛️ Voice Changer
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            } else {
+                badge.classList.add('hidden');
+                ttsHint.classList.remove('hidden');
+                vcHint.classList.remove('hidden');
+                ttsSelect.innerHTML = '<option value="">-- Belum ada suara kloning --</option>';
+                vcSelect.innerHTML = '<option value="">-- Belum ada profil suara kloning --</option>';
+                listEl.innerHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center text-center p-8 border border-dashed border-slate-800 rounded-xl bg-slate-900/30">
+                        <span class="text-3xl mb-2">🧬</span>
+                        <p class="text-sm font-semibold text-slate-300">Belum Ada Suara Referensi</p>
+                        <p class="text-xs text-slate-500 mt-1 max-w-xs">Impor file audio atau rekam sampel suara di sebelah kiri, lalu klik "Analisis & Kloning Suara Referensi".</p>
+                    </div>
+                `;
+            }
+        }
+
+        // ============================================================
+        // 10. PEREKAMAN MIKROFON & IMPOR FILE AUDIO (MOBILE & DESKTOP)
+        // ============================================================
+        async function toggleRecording(target) {
+            if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
+                stopRecording();
+                return;
+            }
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showToast("Browser Anda tidak mendukung akses mikrofon.", "error");
+                return;
+            }
+
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+                });
+                state.recordingChunks = [];
+                state.recordingTarget = target;
+                state.recordingSeconds = 0;
+
+                const recorder = new MediaRecorder(stream);
+                state.mediaRecorder = recorder;
+
+                recorder.ondataavailable = (e) => {
+                    if (e.data && e.data.size > 0) state.recordingChunks.push(e.data);
+                };
+
+                recorder.onstop = async () => {
+                    stream.getTracks().forEach(t => t.stop());
+                    const blob = new Blob(state.recordingChunks, { type: recorder.mimeType || 'audio/webm' });
+                    await loadAudioBlobAsSource(blob, `Rekaman Mikrofon (${formatTime(state.recordingSeconds)})`, target);
+                };
+
+                recorder.start();
+                updateRecordingUI(target, true);
+
+                state.recordingInterval = setInterval(() => {
+                    state.recordingSeconds++;
+                    const timerEl = document.getElementById(target + 'RecTimer');
+                    if (timerEl) timerEl.textContent = formatTime(state.recordingSeconds);
+                }, 1000);
+
+                showToast("Perekaman dimulai... Silakan berbicara.", "info");
+            } catch (err) {
+                showToast("Izin mikrofon ditolak atau tidak tersedia.", "error");
+            }
+        }
+
+        function stopRecording() {
+            if (state.mediaRecorder && state.mediaRecorder.state === 'recording') {
+                state.mediaRecorder.stop();
+            }
+            clearInterval(state.recordingInterval);
+            if (state.recordingTarget) {
+                updateRecordingUI(state.recordingTarget, false);
+            }
+        }
+
+        function updateRecordingUI(target, isRecording) {
+            const btn = document.getElementById(target === 'changer' ? 'btnRecordChanger' : 'btnRecordClone');
+            const label = document.getElementById(target + 'RecLabel');
+            const dot = document.getElementById(target + 'RecDot');
+            const timer = document.getElementById(target + 'RecTimer');
+
+            if (isRecording) {
+                btn.classList.add('recording-pulse', 'bg-red-700');
+                label.textContent = 'Hentikan Rekaman';
+                dot.classList.add('rounded-sm');
+                timer.textContent = '00:00';
+                timer.classList.remove('hidden');
+            } else {
+                btn.classList.remove('recording-pulse', 'bg-red-700');
+                label.textContent = target === 'changer' ? 'Mulai Rekam Suara' : 'Rekam Sampel Referensi';
+                dot.classList.remove('rounded-sm');
+                timer.classList.add('hidden');
+            }
+        }
+
+        function triggerFilePicker(inputId) {
+            const el = document.getElementById(inputId);
+            if (el) el.click();
+        }
+
+        function handleDropzoneDrag(event, target, isOver) {
+            event.preventDefault();
+            event.stopPropagation();
+            const dz = document.getElementById(target + 'Dropzone');
+            if (!dz) return;
+            if (isOver) {
+                dz.classList.add('border-cyan-400', 'bg-cyan-500/10');
+            } else {
+                dz.classList.remove('border-cyan-400', 'bg-cyan-500/10');
+            }
+        }
+
+        async function handleDropzoneDrop(event, target) {
+            event.preventDefault();
+            event.stopPropagation();
+            handleDropzoneDrag(event, target, false);
+            const file = event.dataTransfer?.files?.[0];
+            if (!file) return;
+            await loadAudioBlobAsSource(file, file.name, target);
+        }
+
+        function clearCloneSource() {
+            state.cloneSource = null;
+            document.getElementById('cloneSourceStatus').classList.add('hidden');
+            document.getElementById('cloneSourcePreview').src = '';
+        }
+
+        function inferAudioMimeType(filename, fallbackType = '') {
+            if (fallbackType && (fallbackType.startsWith('audio/') || fallbackType.startsWith('video/'))) {
+                return fallbackType;
+            }
+            const ext = (filename || '').split('.').pop().toLowerCase();
+            const map = {
+                mp3: 'audio/mpeg',
+                wav: 'audio/wav',
+                m4a: 'audio/mp4',
+                mp4: 'audio/mp4',
+                ogg: 'audio/ogg',
+                opus: 'audio/ogg',
+                aac: 'audio/aac',
+                flac: 'audio/flac',
+                webm: 'audio/webm'
+            };
+            return map[ext] || 'audio/mpeg';
+        }
+
+        async function blobToBase64(blob) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(String(reader.result).split(',')[1] || '');
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            });
+        }
+
+        async function handleAudioUpload(event, target) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            await loadAudioBlobAsSource(file, file.name, target);
+            event.target.value = '';
+        }
+
+        async function loadAudioBlobAsSource(blob, name, target) {
+            if (target === 'clone') {
+                setCloneStatus(true, `Mengimpor & membaca file "${name}"...`);
+            }
+
+            const url = URL.createObjectURL(blob);
+            const mimeType = inferAudioMimeType(name, blob.type);
+            let decoded = null;
+
+            try {
+                const arrayBuffer = await blob.arrayBuffer();
+                const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+                const tempCtx = new AudioCtxClass();
+                try {
+                    decoded = await tempCtx.decodeAudioData(arrayBuffer.slice(0));
+                } finally {
+                    if (tempCtx.state !== 'closed') {
+                        await tempCtx.close().catch(() => {});
+                    }
+                }
+            } catch (decodeErr) {
+                console.warn("Decode WebAudio gagal, memakai mode kompatibilitas file mentah:", decodeErr);
+                decoded = null;
+            }
+
+            if (target === 'clone') {
+                setCloneStatus(false);
+            }
+
+            if (!decoded && target === 'changer') {
+                showToast("Format audio ini tidak didukung oleh mesin DSP browser. Gunakan format MP3 atau WAV.", "error");
+                return;
+            }
+
+            const sourceObj = {
+                audioBuffer: decoded,
+                rawBlob: blob,
+                mimeType,
+                name,
+                duration: decoded ? decoded.duration : 0,
+                url
+            };
+
+            if (target === 'changer') {
+                state.changerSource = sourceObj;
+                document.getElementById('changerSourceStatus').classList.remove('hidden');
+                document.getElementById('changerSourceName').textContent = name;
+                document.getElementById('changerSourceDur').textContent = decoded ? decoded.duration.toFixed(1) + ' dtk' : 'Siap';
+                document.getElementById('changerSourcePreview').src = url;
+                showToast(`Audio sumber "${name}" berhasil dimuat!`, "success");
+            } else {
+                state.cloneSource = sourceObj;
+                document.getElementById('cloneSourceStatus').classList.remove('hidden');
+                document.getElementById('cloneSourceName').textContent = name;
+                const durLabel = document.getElementById('cloneSourceDur');
+                durLabel.textContent = decoded ? decoded.duration.toFixed(1) + ' dtk' : 'Mode Raw AI';
+                const previewEl = document.getElementById('cloneSourcePreview');
+                previewEl.src = url;
+                if (!decoded) {
+                    previewEl.onloadedmetadata = () => {
+                        if (isFinite(previewEl.duration)) {
+                            sourceObj.duration = previewEl.duration;
+                            durLabel.textContent = previewEl.duration.toFixed(1) + ' dtk';
+                        }
+                    };
+                }
+                const nameInput = document.getElementById('cloneProfileName');
+                if (nameInput && !nameInput.value.trim()) {
+                    nameInput.value = name.replace(/\.[^/.]+$/, '').slice(0, 32);
+                }
+                showToast(`File "${name}" berhasil diimpor! Klik "Analisis & Kloning Suara Referensi" untuk memproses.`, "success");
+            }
+        }
+
+        async function loadLastAudioToChanger(switchToTab = false) {
+            if (!state.currentOutput?.audioBuffer) {
+                showToast("Belum ada audio output yang dibuat.", "warning");
+                return;
+            }
+            const wavBlob = audioBufferToWavBlob(state.currentOutput.audioBuffer);
+            await loadAudioBlobAsSource(wavBlob, state.currentOutput.title, 'changer');
+            if (switchToTab) switchTab('changer');
+        }
+
+        async function loadLastAudioToClone() {
+            if (!state.currentOutput?.audioBuffer) {
+                showToast("Belum ada audio output yang dibuat untuk dijadikan referensi.", "warning");
+                return;
+            }
+            const wavBlob = audioBufferToWavBlob(state.currentOutput.audioBuffer);
+            await loadAudioBlobAsSource(wavBlob, state.currentOutput.title + '.wav', 'clone');
+        }
+
+        // ============================================================
+        // 11. MESIN PEMROSESAN AUDIO DSP (WSOLA PITCH SHIFT + EQ + FX)
+        // ============================================================
+        function pitchAndSpeedShiftMono(input, sampleRate, pitchSemitones, speedFactor) {
+            if (Math.abs(pitchSemitones) < 0.01 && Math.abs(speedFactor - 1.0) < 0.01) {
+                return new Float32Array(input);
+            }
+
+            const pitchRatio = Math.pow(2, pitchSemitones / 12);
+            const timeStretch = pitchRatio / speedFactor;
+
+            let stretched;
+            if (Math.abs(timeStretch - 1.0) < 0.01) {
+                stretched = input;
+            } else {
+                const winSize = 2048;
+                const synthHop = Math.floor(winSize / 4);
+                const analHop = synthHop / timeStretch;
+                const searchRange = 128;
+
+                const hann = new Float32Array(winSize);
+                for (let i = 0; i < winSize; i++) {
+                    hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (winSize - 1)));
+                }
+
+                const outLen = Math.max(winSize, Math.floor(input.length * timeStretch));
+                stretched = new Float32Array(outLen);
+                const norm = new Float32Array(outLen);
+
+                let inPos = 0;
+                let outPos = 0;
+                let prevBestIn = 0;
+
+                while (outPos + winSize < outLen && Math.floor(inPos) + winSize < input.length) {
+                    const targetIn = Math.floor(inPos);
+                    let bestIn = targetIn;
+
+                    if (outPos > 0) {
+                        let bestCorr = -Infinity;
+                        const refStart = prevBestIn + synthHop;
+                        const minSearch = Math.max(0, targetIn - searchRange);
+                        const maxSearch = Math.min(input.length - winSize - 1, targetIn + searchRange);
+
+                        if (refStart + 128 < input.length) {
+                            for (let cand = minSearch; cand <= maxSearch; cand += 4) {
+                                let corr = 0;
+                                for (let k = 0; k < 128; k += 2) {
+                                    corr += input[refStart + k] * input[cand + k];
+                                }
+                                if (corr > bestCorr) {
+                                    bestCorr = corr;
+                                    bestIn = cand;
+                                }
+                            }
+                        }
+                    }
+
+                    prevBestIn = bestIn;
+                    for (let i = 0; i < winSize; i++) {
+                        const w = hann[i];
+                        stretched[outPos + i] += input[bestIn + i] * w;
+                        norm[outPos + i] += w;
+                    }
+
+                    outPos += synthHop;
+                    inPos += analHop;
+                }
+
+                for (let i = 0; i < outLen; i++) {
+                    if (norm[i] > 0.001) stretched[i] /= norm[i];
+                }
+            }
+
+            if (Math.abs(pitchRatio - 1.0) < 0.005) {
+                return stretched;
+            }
+            const finalLen = Math.max(1, Math.floor(stretched.length / pitchRatio));
+            const result = new Float32Array(finalLen);
+            for (let i = 0; i < finalLen; i++) {
+                const pos = i * pitchRatio;
+                const idx = Math.floor(pos);
+                const frac = pos - idx;
+                const s0 = stretched[idx] || 0;
+                const s1 = stretched[idx + 1] || s0;
+                result[i] = s0 + (s1 - s0) * frac;
+            }
+            return result;
+        }
+
+        async function processAudioWithDSP(sourceBuffer, { pitch = 0, speed = 1, bass = 0, treble = 0, echo = 0, mod = 'none' }) {
+            const targetRate = 44100;
+            const baseBuffer = await resampleAudioBuffer(sourceBuffer, targetRate);
+            const monoIn = baseBuffer.getChannelData(0);
+
+            const shiftedSamples = pitchAndSpeedShiftMono(monoIn, targetRate, pitch, speed);
+
+            const tailSeconds = echo > 0 ? 1.2 : 0.05;
+            const totalFrames = shiftedSamples.length + Math.floor(targetRate * tailSeconds);
+
+            const offlineCtx = new OfflineAudioContext(1, totalFrames, targetRate);
+            const workBuffer = offlineCtx.createBuffer(1, shiftedSamples.length, targetRate);
+            workBuffer.getChannelData(0).set(shiftedSamples);
+
+            const src = offlineCtx.createBufferSource();
+            src.buffer = workBuffer;
+
+            let currentNode = src;
+
+            if (bass !== 0) {
+                const bassFilter = offlineCtx.createBiquadFilter();
+                bassFilter.type = 'lowshelf';
+                bassFilter.frequency.value = 180;
+                bassFilter.gain.value = bass;
+                currentNode.connect(bassFilter);
+                currentNode = bassFilter;
+            }
+
+            if (treble !== 0) {
+                const trebleFilter = offlineCtx.createBiquadFilter();
+                trebleFilter.type = 'highshelf';
+                trebleFilter.frequency.value = 3200;
+                trebleFilter.gain.value = treble;
+                currentNode.connect(trebleFilter);
+                currentNode = trebleFilter;
+            }
+
+            if (mod === 'radio') {
+                const hp = offlineCtx.createBiquadFilter();
+                hp.type = 'highpass';
+                hp.frequency.value = 420;
+                const lp = offlineCtx.createBiquadFilter();
+                lp.type = 'lowpass';
+                lp.frequency.value = 2600;
+                const shaper = offlineCtx.createWaveShaper();
+                shaper.curve = makeDistortionCurve(25);
+
+                currentNode.connect(hp);
+                hp.connect(lp);
+                lp.connect(shaper);
+                currentNode = shaper;
+            } else if (mod === 'robot') {
+                const ringGain = offlineCtx.createGain();
+                ringGain.gain.value = 0.5;
+                const osc = offlineCtx.createOscillator();
+                osc.type = 'sawtooth';
+                osc.frequency.value = 55;
+                const oscGain = offlineCtx.createGain();
+                oscGain.gain.value = 0.5;
+
+                osc.connect(oscGain);
+                oscGain.connect(ringGain.gain);
+                osc.start(0);
+
+                currentNode.connect(ringGain);
+                currentNode = ringGain;
+            }
+
+            const masterGain = offlineCtx.createGain();
+            masterGain.gain.value = 0.95;
+
+            if (echo > 0) {
+                const wetLevel = (echo / 100) * 0.55;
+                const delay = offlineCtx.createDelay(1.0);
+                delay.delayTime.value = 0.22;
+                const feedback = offlineCtx.createGain();
+                feedback.gain.value = Math.min(0.55, wetLevel * 0.85);
+                const wetGain = offlineCtx.createGain();
+                wetGain.gain.value = wetLevel;
+
+                currentNode.connect(masterGain);
+                currentNode.connect(delay);
+                delay.connect(feedback);
+                feedback.connect(delay);
+                delay.connect(wetGain);
+                wetGain.connect(masterGain);
+            } else {
+                currentNode.connect(masterGain);
+            }
+
+            const compressor = offlineCtx.createDynamicsCompressor();
+            compressor.threshold.value = -10;
+            compressor.ratio.value = 4;
+
+            masterGain.connect(compressor);
+            compressor.connect(offlineCtx.destination);
+
+            src.start(0);
+            return await offlineCtx.startRendering();
+        }
+
+        function makeDistortionCurve(amount) {
+            const k = amount;
+            const n = 44100;
+            const curve = new Float32Array(n);
+            const deg = Math.PI / 180;
+            for (let i = 0; i < n; i++) {
+                const x = (i * 2) / n - 1;
+                curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
+            }
+            return curve;
+        }
+
+        async function resampleAudioBuffer(audioBuffer, targetRate = 44100) {
+            const length = Math.ceil(audioBuffer.duration * targetRate);
+            const offlineCtx = new OfflineAudioContext(1, Math.max(1, length), targetRate);
+            const src = offlineCtx.createBufferSource();
+            src.buffer = audioBuffer;
+            src.connect(offlineCtx.destination);
+            src.start(0);
+            return await offlineCtx.startRendering();
+        }
+
+        // ============================================================
+        // 12. ENCODER MP3 (LAMEJS) & UTILITAS PCM / WAV
+        // ============================================================
+        function base64ToInt16Array(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            const alignedLen = len - (len % 2);
+            return new Int16Array(bytes.buffer, 0, alignedLen / 2);
+        }
+
+        function pcm16ToAudioBuffer(pcm16, sampleRate = 24000) {
+            const offlineCtx = new OfflineAudioContext(1, pcm16.length, sampleRate);
+            const buffer = offlineCtx.createBuffer(1, pcm16.length, sampleRate);
+            const channel = buffer.getChannelData(0);
+            for (let i = 0; i < pcm16.length; i++) {
+                channel[i] = pcm16[i] / 32768.0;
+            }
+            return buffer;
+        }
+
+        function encodeAudioBufferToMp3Blob(audioBuffer, kbps = 128) {
+            if (typeof lamejs === 'undefined' || !lamejs.Mp3Encoder) {
+                return { blob: audioBufferToWavBlob(audioBuffer), ext: 'wav' };
+            }
+
+            const sampleRate = audioBuffer.sampleRate;
+            const length = audioBuffer.length;
+            const monoFloat = audioBuffer.getChannelData(0);
+
+            const samples = new Int16Array(length);
+            for (let i = 0; i < length; i++) {
+                const s = Math.max(-1, Math.min(1, monoFloat[i]));
+                samples[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+            }
+
+            const mp3Encoder = new lamejs.Mp3Encoder(1, sampleRate, kbps);
+            const mp3Data = [];
+            const blockSize = 1152;
+
+            for (let i = 0; i < samples.length; i += blockSize) {
+                const chunk = samples.subarray(i, i + blockSize);
+                const mp3buf = mp3Encoder.encodeBuffer(chunk);
+                if (mp3buf.length > 0) {
+                    mp3Data.push(new Uint8Array(mp3buf));
+                }
+            }
+
+            const flushBuf = mp3Encoder.flush();
+            if (flushBuf.length > 0) {
+                mp3Data.push(new Uint8Array(flushBuf));
+            }
+
+            return { blob: new Blob(mp3Data, { type: 'audio/mpeg' }), ext: 'mp3' };
+        }
+
+        function audioBufferToWavBlob(audioBuffer) {
+            const numChannels = 1;
+            const sampleRate = audioBuffer.sampleRate;
+            const samples = audioBuffer.getChannelData(0);
+            const buffer = new ArrayBuffer(44 + samples.length * 2);
+            const view = new DataView(buffer);
+
+            const writeStr = (off, str) => {
+                for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+            };
+
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + samples.length * 2, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, numChannels, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * numChannels * 2, true);
+            view.setUint16(32, numChannels * 2, true);
+            view.setUint16(34, 16, true);
+            writeStr(36, 'data');
+            view.setUint32(40, samples.length * 2, true);
+
+            let offset = 44;
+            for (let i = 0; i < samples.length; i++, offset += 2) {
+                const s = Math.max(-1, Math.min(1, samples[i]));
+                view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+            }
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+
+        async function audioBufferToDownsampledWavBase64(audioBuffer, targetRate = 16000, maxSeconds = 25) {
+            const startOffset = findSpeechStartTime(audioBuffer);
+            const available = Math.max(0.5, audioBuffer.duration - startOffset);
+            const duration = Math.min(available, maxSeconds);
+            const length = Math.max(1, Math.ceil(duration * targetRate));
+            const offlineCtx = new OfflineAudioContext(1, length, targetRate);
+            const src = offlineCtx.createBufferSource();
+            src.buffer = audioBuffer;
+            src.connect(offlineCtx.destination);
+            src.start(0, startOffset, duration);
+            const rendered = await offlineCtx.startRendering();
+            const wavBlob = audioBufferToWavBlob(rendered);
+
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    const dataUrl = String(reader.result || '');
+                    resolve(dataUrl.split(',')[1] || '');
+                };
+                reader.onerror = reject;
+                reader.readAsDataURL(wavBlob);
+            });
+        }
+
+        // ============================================================
+        // 13. PEMUTAR AUDIO STUDIO, VISUALIZER & UNDUH MP3 KE PENYIMPANAN
+        // ============================================================
+        async function setStudioOutput(audioBuffer, title, meta, filename) {
+            const { blob, ext } = encodeAudioBufferToMp3Blob(audioBuffer, 128);
+            const finalFilename = filename.replace(/\.\w+$/, '.' + ext);
+            const objectUrl = URL.createObjectURL(blob);
+
+            const outputItem = {
+                id: 'out_' + Date.now(),
+                audioBuffer,
+                blob,
+                ext,
+                objectUrl,
+                title,
+                meta,
+                filename: finalFilename,
+                duration: audioBuffer.duration,
+                sizeKb: Math.round(blob.size / 1024)
+            };
+
+            state.currentOutput = outputItem;
+            state.history.unshift(outputItem);
+            if (state.history.length > 6) state.history.pop();
+
+            loadOutputIntoPlayer(outputItem);
+            renderHistoryUI();
+
+            document.getElementById('outputAudioSection').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function loadOutputIntoPlayer(item) {
+            state.currentOutput = item;
+            const audioEl = document.getElementById('hiddenAudioElement');
+            audioEl.pause();
+            audioEl.src = item.objectUrl;
+            audioEl.load();
+
+            document.getElementById('outputTitle').textContent = item.title;
+            document.getElementById('outputMeta').textContent = `${item.meta} • ${item.duration.toFixed(1)} dtk • ${item.sizeKb} KB (${item.ext.toUpperCase()})`;
+            document.getElementById('btnPlayPause').disabled = false;
+            document.getElementById('audioSeekBar').disabled = false;
+            document.getElementById('audioSeekBar').value = 0;
+            document.getElementById('btnDownloadMp3').disabled = false;
+            document.getElementById('btnSendToChanger').disabled = false;
+            document.getElementById('audioCurrentTime').textContent = '00:00';
+            document.getElementById('audioTotalTime').textContent = formatTime(item.duration);
+            document.getElementById('playIcon').classList.remove('hidden');
+            document.getElementById('pauseIcon').classList.add('hidden');
+        }
+
+        function downloadCurrentAudioAsMp3(specificItem = null) {
+            const item = specificItem || state.currentOutput;
+            if (!item || !item.blob) {
+                showToast("Belum ada audio yang siap diunduh.", "warning");
+                return;
+            }
+
+            const a = document.createElement('a');
+            a.href = item.objectUrl;
+            a.download = item.filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+
+            showToast(`Mengunduh "${item.filename}" (${item.sizeKb} KB) ke penyimpanan internal...`, "success");
+        }
+
+        function renderHistoryUI() {
+            const wrapper = document.getElementById('historyWrapper');
+            const list = document.getElementById('historyList');
+            if (state.history.length === 0) {
+                wrapper.classList.add('hidden');
+                return;
+            }
+            wrapper.classList.remove('hidden');
+            list.innerHTML = state.history.map((item, idx) => `
+                <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <p class="text-xs font-semibold text-slate-200 truncate">${escapeHtml(item.title)}</p>
+                        <p class="text-[11px] text-slate-500">${item.duration.toFixed(1)} dtk • ${item.sizeKb} KB ${item.ext.toUpperCase()}</p>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button type="button" onclick="playHistoryItem(${idx})" class="p-2 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 text-xs" title="Putar">▶</button>
+                        <button type="button" onclick="downloadHistoryItem(${idx})" class="p-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 text-xs" title="Unduh MP3">⬇</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function playHistoryItem(idx) {
+            const item = state.history[idx];
+            if (!item) return;
+            stopVoicePreview();
+            loadOutputIntoPlayer(item);
+            toggleOutputPlayback();
+        }
+
+        function downloadHistoryItem(idx) {
+            const item = state.history[idx];
+            if (item) downloadCurrentAudioAsMp3(item);
+        }
+
+        function setupAudioPlayerListeners() {
+            const audioEl = document.getElementById('hiddenAudioElement');
+            const seekBar = document.getElementById('audioSeekBar');
+
+            audioEl.addEventListener('timeupdate', () => {
+                if (audioEl.duration && isFinite(audioEl.duration)) {
+                    seekBar.value = (audioEl.currentTime / audioEl.duration) * 100;
+                    document.getElementById('audioCurrentTime').textContent = formatTime(audioEl.currentTime);
+                }
+            });
+
+            audioEl.addEventListener('ended', () => {
+                document.getElementById('playIcon').classList.remove('hidden');
+                document.getElementById('pauseIcon').classList.add('hidden');
+                seekBar.value = 0;
+            });
+        }
+
+        function toggleOutputPlayback() {
+            const audioEl = document.getElementById('hiddenAudioElement');
+            if (!audioEl.src) return;
+
+            stopVoicePreview();
+            initVisualizerGraph(audioEl);
+
+            if (audioEl.paused) {
+                if (state.audioCtx && state.audioCtx.state === 'suspended') {
+                    state.audioCtx.resume();
+                }
+                audioEl.play();
+                document.getElementById('playIcon').classList.add('hidden');
+                document.getElementById('pauseIcon').classList.remove('hidden');
+                document.getElementById('visualizerPlaceholder').classList.add('hidden');
+            } else {
+                audioEl.pause();
+                document.getElementById('playIcon').classList.remove('hidden');
+                document.getElementById('pauseIcon').classList.add('hidden');
+            }
+        }
+
+        function seekOutputAudio(percent) {
+            const audioEl = document.getElementById('hiddenAudioElement');
+            if (audioEl.duration && isFinite(audioEl.duration)) {
+                audioEl.currentTime = (percent / 100) * audioEl.duration;
+            }
+        }
+
+        function initVisualizerGraph(audioEl) {
+            if (state.audioCtx) return;
+            try {
+                state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                state.analyser = state.audioCtx.createAnalyser();
+                state.analyser.fftSize = 128;
+                state.mediaElementSource = state.audioCtx.createMediaElementSource(audioEl);
+                state.mediaElementSource.connect(state.analyser);
+                state.analyser.connect(state.audioCtx.destination);
+                drawVisualizer();
+            } catch (e) {
+                // Visualizer opsional jika browser membatasi
+            }
+        }
+
+        function setupVisualizerCanvas() {
+            const canvas = document.getElementById('audioVisualizer');
+            const container = document.getElementById('visualizerContainer');
+            const resize = () => {
+                canvas.width = container.clientWidth;
+                canvas.height = container.clientHeight;
+            };
+            resize();
+            window.addEventListener('resize', resize);
+        }
+
+        function drawVisualizer() {
+            const canvas = document.getElementById('audioVisualizer');
+            const ctx = canvas.getContext('2d');
+
+            const renderFrame = () => {
+                state.visualizerAnimId = requestAnimationFrame(renderFrame);
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                if (!state.analyser) return;
+                const bufferLen = state.analyser.frequencyBinCount;
+                const data = new Uint8Array(bufferLen);
+                state.analyser.getByteFrequencyData(data);
+
+                const barWidth = (canvas.width / bufferLen) * 1.4;
+                let x = 0;
+
+                for (let i = 0; i < bufferLen; i++) {
+                    const v = data[i] / 255;
+                    const barHeight = Math.max(3, v * (canvas.height - 12));
+                    const grad = ctx.createLinearGradient(0, canvas.height - barHeight, 0, canvas.height);
+                    grad.addColorStop(0, '#06b6d4');
+                    grad.addColorStop(1, '#6366f1');
+                    ctx.fillStyle = grad;
+
+                    const y = (canvas.height - barHeight) / 2;
+                    const w = Math.max(2, barWidth - 3);
+                    if (typeof ctx.roundRect === 'function') {
+                        ctx.beginPath();
+                        ctx.roundRect(x, y, w, barHeight, 4);
+                        ctx.fill();
+                    } else {
+                        ctx.fillRect(x, y, w, barHeight);
+                    }
+                    x += barWidth;
+                }
+            };
+            renderFrame();
+        }
+
+        function formatTime(sec) {
+            const s = Math.max(0, Math.floor(sec || 0));
+            const m = Math.floor(s / 60);
+            const rem = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+        }
+    </script>
+</body>
+</html>
